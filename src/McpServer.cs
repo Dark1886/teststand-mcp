@@ -18,7 +18,7 @@ namespace TestStandMCP;
 /// </summary>
 public class McpServer
 {
-    private readonly TestStandToolRegistry _tools;
+    private readonly ToolGateway _tools;
     private readonly TestStandResourceProvider _resources;
     private readonly TestStandPromptProvider _prompts;
     private readonly ILogger<McpServer> _logger;
@@ -33,9 +33,9 @@ public class McpServer
             System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
     };
 
-    /// <summary>Creates the MCP server with its tool registry, providers and logger.</summary>
+    /// <summary>Creates the MCP server with its tool gateway, providers and logger.</summary>
     public McpServer(
-        TestStandToolRegistry tools,
+        ToolGateway tools,
         TestStandResourceProvider resources,
         TestStandPromptProvider prompts,
         ILogger<McpServer> logger)

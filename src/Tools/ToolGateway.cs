@@ -146,7 +146,8 @@ public sealed class ToolGateway
         yield return Tool("read_tool", true,
             "Run a tool found with find_tools that only reads. Refuses a tool that changes anything: use run_tool for that.", call);
         yield return Tool("run_tool", false,
-            "Run any tool found with find_tools, including those that change files or control executions.", call);
+            "Run any tool found with find_tools, including those that change files or control executions. A tool that a " +
+            "description names but that is not listed here is called this way too.", call);
     }
 
     private CallToolResult Find(string? query)
@@ -223,7 +224,7 @@ public sealed class ToolGateway
         if (arguments is not { } given) yield break;
         var names = _pathArguments.TryGetValue(tool.Name, out var declared) ? declared
             : _readOnly.Contains(tool.Name) ? Array.Empty<string>()
-            : TestStandToolRegistry.SequenceFileArguments;
+            : ToolArguments.SequenceFiles;
         foreach (var name in names)
             if (given.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null)
                 yield return value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();

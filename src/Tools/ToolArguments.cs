@@ -8,6 +8,13 @@ namespace TestStandMCP.Tools;
 /// <summary>Checks a call's arguments against the tool's own schema, for the command line and the gateway.</summary>
 internal static class ToolArguments
 {
+    /// <summary>The arguments that name a sequence file, in any tool.</summary>
+    public static readonly string[] SequenceFiles =
+    {
+        "file_path", "sequence_file_path", "file_path_1", "file_path_2", "source_file_path",
+        "dest_file_path", "target_file_path", "reference_file_path"
+    };
+
     /// <summary>The missing and unknown argument names in one sentence, or null when there are none.</summary>
     public static string? Problem(McpTool tool, IReadOnlyCollection<string> given)
     {

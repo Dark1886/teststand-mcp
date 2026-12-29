@@ -209,6 +209,8 @@ internal class Program
 
         services.AddSingleton<IConfiguration>(config);
         AddToolCatalog(services);
+        services.AddSingleton(p => new ToolGateway(p.GetRequiredService<TestStandToolRegistry>().GetTools(),
+            p.GetRequiredService<TestStandToolRegistry>().CallToolAsync, GatewayOptions.From(config.GetSection("Gateway"))));
         services.AddSingleton<TestStandResourceProvider>();
         services.AddSingleton<TestStandPromptProvider>();
         services.AddSingleton<McpServer>();

@@ -4,10 +4,11 @@ using Microsoft.Copilot.Rpc;
 using TestStand.CopilotHost;
 
 const string Usage = """
-    TestStand.CopilotHost list  [--server <TestStandMCP.exe>]
-    TestStand.CopilotHost bench --model <id> [--server <TestStandMCP.exe>] [--search on|off] [--limit <n>] [--out <file>]
+    TestStand.CopilotHost list  [--server <TestStandMCP.exe>] [--gateway]
+    TestStand.CopilotHost bench --model <id> [--server <TestStandMCP.exe>] [--gateway] [--search on|off] [--limit <n>] [--out <file>]
 
-    Without --server both commands use a stub that lists the saved 1.9.7 catalog and runs nothing.
+    Without --server both commands use a stub that lists the saved 1.9.7 catalog and runs nothing;
+    --gateway puts the gateway in front of that catalog.
     With --server, bench CHANGES FILES AND RUNS SEQUENCES: every tool call is approved.
     """;
 
@@ -17,7 +18,7 @@ string InOutput(string file) => Path.Combine(AppContext.BaseDirectory, file);
 switch (args.FirstOrDefault())
 {
     case "stub":
-        await StubServer.RunAsync(InOutput("catalog-1.9.7.json"));
+        await StubServer.RunAsync(InOutput("catalog-1.9.7.json"), args.Contains("--gateway"));
         return 0;
     case "list":
         return await ListAsync();
@@ -30,7 +31,7 @@ switch (args.FirstOrDefault())
 
 McpStdioServerConfig Server() => Option("--server") is { } exe
     ? new() { Command = Path.GetFullPath(exe), WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(exe)), Timeout = 600_000 }
-    : new() { Command = Environment.ProcessPath!, Args = ["stub"], Timeout = 60_000 };
+    : new() { Command = Environment.ProcessPath!, Args = args.Contains("--gateway") ? ["stub", "--gateway"] : ["stub"], Timeout = 60_000 };
 
 CreateSessionOptions Session(string? model, bool search) => new()
 {
@@ -79,7 +80,7 @@ async Task<int> BenchAsync(string model)
             await using var session = await client.CreateSessionAsync(Session(model, search));
             using var events = session.On<SessionEvent>(e =>
             {
-                if (e is ToolExecutionStartEvent { Data.McpToolName: { } tool }) lock (called) called.Add(tool);
+                if (e is ToolExecutionStartEvent { Data: { McpToolName: { } tool } call }) lock (called) called.Add(Called(tool, call.Arguments));
                 if (e is AssistantUsageEvent usage) Interlocked.Add(ref inputTokens, usage.Data.InputTokens ?? 0);
             });
             await session.SendAndWaitAsync(request.Prompt, TimeSpan.FromMinutes(5));
@@ -95,7 +96,7 @@ async Task<int> BenchAsync(string model)
 
     var summary = new
     {
-        model, search, server = Option("--server") ?? "stub 1.9.7",
+        model, search, server = Option("--server") ?? (args.Contains("--gateway") ? "stub 1.9.7 + gateway" : "stub 1.9.7"),
         picked = results.Count(r => r.Picked), errors = results.Count(r => r.Error != null), total = results.Count,
         inputTokens = results.Sum(r => r.InputTokens), results,
     };
@@ -103,6 +104,11 @@ async Task<int> BenchAsync(string model)
     if (Option("--out") is { } path) await File.WriteAllTextAsync(path, JsonSerializer.Serialize(summary, json));
     return summary.errors == 0 ? 0 : 1;
 }
+
+// Behind the gateway, the tool that counts is the one it was asked to run.
+static string Called(string tool, JsonElement? arguments) =>
+    tool is "read_tool" or "run_tool" && arguments is { ValueKind: JsonValueKind.Object } a
+        && a.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString()! : tool;
 
 internal sealed record BenchRequest(string Prompt, string[] ExpectAny);
 internal sealed record BenchResult(string Prompt, bool Picked, List<string> Called, long InputTokens, string? Error);

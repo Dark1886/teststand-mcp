@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using TestStandMCP.Models;
+using TestStandMCP.Tools;
 
 namespace TestStand.CopilotHost;
 
@@ -10,9 +12,12 @@ namespace TestStand.CopilotHost;
 /// </summary>
 internal static class StubServer
 {
-    public static async Task RunAsync(string catalogPath)
+    public static async Task RunAsync(string catalogPath, bool gateway)
     {
-        var tools = JsonNode.Parse(await File.ReadAllTextAsync(catalogPath))!;
+        var catalog = JsonSerializer.Deserialize<List<McpTool>>(await File.ReadAllTextAsync(catalogPath))!;
+        var front = new ToolGateway(catalog, (_, _) => Task.FromResult(new CallToolResult { Content = { new ToolContent { Text = "{\"success\":true}" } } }),
+            new GatewayOptions { Full = !gateway });
+        var tools = JsonSerializer.SerializeToNode(front.GetTools())!;
         using var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
 
@@ -33,10 +38,8 @@ internal static class StubServer
                 },
                 "ping" => new JsonObject(),
                 "tools/list" => new JsonObject { ["tools"] = tools.DeepClone() },
-                "tools/call" => new JsonObject
-                {
-                    ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "{\"success\":true}" }),
-                },
+                "tools/call" => JsonSerializer.SerializeToNode(await front.CallToolAsync((string)request["params"]!["name"]!,
+                    request["params"]!["arguments"] is { } arguments ? JsonSerializer.SerializeToElement(arguments) : null)),
                 _ => null,
             };
             if (result != null) response["result"] = result;
