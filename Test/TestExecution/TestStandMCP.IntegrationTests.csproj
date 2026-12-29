@@ -42,6 +42,8 @@
     <Compile Include="..\..\src\Tools\ToolArguments.cs" Link="Shared\ToolArguments.cs" />
     <Compile Include="..\..\src\Tools\ToolSearch.cs" Link="Shared\ToolSearch.cs" />
     <Compile Include="..\..\src\Tools\ToolGateway.cs" Link="Shared\ToolGateway.cs" />
+    <Compile Include="..\..\src\Tools\TestStandProviders.cs" Link="Shared\TestStandProviders.cs" />
+    <Compile Include="..\..\src\McpServer.cs" Link="Shared\McpServer.cs" />
     <EmbeddedResource Include="..\..\plugin\hooks\tool-classes.json" LogicalName="tool-classes.json" />
     <None Include="..\CopilotHost\requests.json" Link="requests.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\..\src\VersionInfo.cs" Link="Shared\VersionInfo.cs" />

@@ -23,7 +23,11 @@ public class McpServer
     private readonly TestStandPromptProvider _prompts;
     private readonly ILogger<McpServer> _logger;
     private readonly Queue<string> _commandHistory = new();
+    private readonly HashSet<string> _waiting = new(); // ids of engine calls that have not started
     private int _panelLinesWritten;
+
+    /// <summary>Whether the last commands are drawn on stderr, which needs a console window of its own.</summary>
+    public bool ShowCommandPanel { get; init; } = true;
 
     private static readonly JsonSerializerOptions _jsonOpts = new()
     {
@@ -51,9 +55,13 @@ public class McpServer
     {
         _logger.LogInformation("{Product} starting (stdio transport)...", VersionInfo.ProductName);
 
-        // Use UTF-8 without BOM for stdio
-        Console.InputEncoding  = new UTF8Encoding(false);
-        Console.OutputEncoding = new UTF8Encoding(false);
+        // For the panel's characters. The streams below set their own encoding, and without a console
+        // window there may be no console to set one on.
+        if (ShowCommandPanel)
+        {
+            Console.InputEncoding  = new UTF8Encoding(false);
+            Console.OutputEncoding = new UTF8Encoding(false);
+        }
 
         using var stdin  = new StreamReader(Console.OpenStandardInput(),  new UTF8Encoding(false));
         using var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false))
@@ -61,12 +69,26 @@ public class McpServer
             AutoFlush = true
         };
 
+        await ServeAsync(stdin, stdout, ct);
+
+        _logger.LogInformation("{Product} stopped.", VersionInfo.ProductName);
+    }
+
+    /// <summary>
+    /// Reads until EOF. Calls that reach the engine run one at a time, in the order they came, away from the
+    /// reading loop: a ping during a long import is answered at once.
+    /// </summary>
+    internal async Task ServeAsync(TextReader input, TextWriter output, CancellationToken ct = default)
+    {
+        using var writing = new SemaphoreSlim(1, 1);
+        var engineCalls = Task.CompletedTask;
+
         while (!ct.IsCancellationRequested)
         {
             string? line;
             try
             {
-                line = await stdin.ReadLineAsync();
+                line = await input.ReadLineAsync();
             }
             catch (OperationCanceledException)
             {
@@ -78,48 +100,68 @@ public class McpServer
 
             _logger.LogDebug(">> {Line}", line);
 
-            JsonRpcResponse? response;
+            JsonRpcRequest? request;
             try
             {
-                var request = JsonSerializer.Deserialize<JsonRpcRequest>(line, _jsonOpts);
-                if (request == null)
-                {
-                    response = ErrorResponse(null, -32700, "Parse error");
-                }
-                else if (request.Id == null)
-                {
-                    // A JSON-RPC NOTIFICATION (no id) must never be answered — not with a
-                    // result, not with an error. Answering one is a protocol violation that
-                    // strict clients reject at handshake time (every connection sends
-                    // notifications/initialized).
-                    HandleNotification(request);
-                    continue;
-                }
-                else
-                {
-                    response = await DispatchAsync(request);
-                }
+                request = JsonSerializer.Deserialize<JsonRpcRequest>(line, _jsonOpts);
             }
             catch (JsonException ex)
             {
                 _logger.LogWarning(ex, "JSON parse error");
-                response = ErrorResponse(null, -32700, $"Parse error: {ex.Message}");
+                await WriteAsync(ErrorResponse(null, -32700, $"Parse error: {ex.Message}"));
+                continue;
+            }
+
+            if (request == null)
+            {
+                await WriteAsync(ErrorResponse(null, -32700, "Parse error"));
+            }
+            else if (request.Id == null)
+            {
+                // A JSON-RPC NOTIFICATION (no id) must never be answered — not with a
+                // result, not with an error. Answering one is a protocol violation that
+                // strict clients reject at handshake time (every connection sends
+                // notifications/initialized).
+                HandleNotification(request);
+            }
+            else if (request.Method is "tools/call" or "resources/read")
+            {
+                var id = request.Id.Value.GetRawText();
+                lock (_waiting) _waiting.Add(id);
+                var previous = engineCalls;
+                engineCalls = Task.Run(async () =>
+                {
+                    await previous;
+                    bool wanted;
+                    lock (_waiting) wanted = _waiting.Remove(id);
+                    if (wanted) await WriteAsync(await DispatchAsync(request));
+                });
+            }
+            else
+            {
+                await WriteAsync(await DispatchAsync(request));
+            }
+        }
+
+        await engineCalls;
+
+        async Task WriteAsync(JsonRpcResponse response)
+        {
+            string json;
+            try
+            {
+                json = JsonSerializer.Serialize(response, _jsonOpts);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Unhandled error processing request");
-                response = ErrorResponse(null, -32603, $"Internal error: {ex.Message}");
+                _logger.LogError(ex, "The response could not be serialized");
+                json = JsonSerializer.Serialize(ErrorResponse(response.Id, -32603, $"Internal error: {ex.Message}"), _jsonOpts);
             }
-
-            // Belt and braces: never write a bare "null" line onto the wire.
-            if (response == null) continue;
-
-            var responseJson = JsonSerializer.Serialize(response, _jsonOpts);
-            _logger.LogDebug("<< {Json}", responseJson);
-            await stdout.WriteLineAsync(responseJson);
+            _logger.LogDebug("<< {Json}", json);
+            await writing.WaitAsync();
+            try { await output.WriteLineAsync(json); }
+            finally { writing.Release(); }
         }
-
-        _logger.LogInformation("{Product} stopped.", VersionInfo.ProductName);
     }
 
     // ── Dispatcher ────────────────────────────────────────────────────────────
@@ -137,7 +179,11 @@ public class McpServer
                 _logger.LogInformation("Client completed initialization.");
                 break;
             case "notifications/cancelled":
-                _logger.LogDebug("Client cancelled a request.");
+                // Only a call that still waits can be dropped; TestStand offers no way to interrupt a running one.
+                if (req.Params is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("requestId", out var id))
+                    lock (_waiting)
+                        _logger.LogInformation("Client cancelled request {Id}: {Effect}", id.GetRawText(),
+                            _waiting.Remove(id.GetRawText()) ? "dropped" : "already running or done");
                 break;
             default:
                 _logger.LogDebug("Ignoring notification {Method}", req.Method);
@@ -262,6 +308,7 @@ public class McpServer
 
     private void DrawCommandPanel()
     {
+        if (!ShowCommandPanel) return;
         const string dim = "\x1b[90m";
         const string rst = "\x1b[0m";
         const string cyan = "\x1b[96m";

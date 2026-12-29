@@ -30,7 +30,7 @@ switch (args.FirstOrDefault())
 }
 
 McpStdioServerConfig Server() => Option("--server") is { } exe
-    ? new() { Command = Path.GetFullPath(exe), WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(exe)), Timeout = 600_000 }
+    ? new() { Command = Path.GetFullPath(exe), Args = ["--Server:Console=false"], WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(exe)), Timeout = 600_000 }
     : new() { Command = Environment.ProcessPath!, Args = args.Contains("--gateway") ? ["stub", "--gateway"] : ["stub"], Timeout = 60_000 };
 
 CreateSessionOptions Session(string? model, bool search) => new()

@@ -70,9 +70,11 @@ internal class Program
             return Cli.CliRunner.NotMade;
         }
 
+        var showConsole = ShowConsole(LoadConfiguration(args));
+
         // When launched as an MCP subprocess stdin is redirected — allocate a visible
         // console window so Console.Error output (banner + command panel) is visible.
-        if (Console.IsInputRedirected)
+        if (Console.IsInputRedirected && showConsole)
         {
             AllocConsole();
             SetConsoleTitle(VersionInfo.ProductName);
@@ -93,23 +95,26 @@ internal class Program
                 Console.SetError(new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true });
             }
         }
-        else
+        else if (showConsole)
         {
             // Direct launch (stdin not redirected): the inherited console may also lack VT
             // processing on Windows 10 — enable it on the stderr handle the banner uses.
             EnableVirtualTerminalProcessing(GetStdHandle(STD_ERROR_HANDLE));
         }
 
-        // OSC 8 hyperlink: clickable "Zühlke" in terminals that support ANSI hyperlinks
-        // (Windows Terminal, VS Code terminal, etc.)
-        const string url   = "https://www.zuehlke.com/en/industries/industrial-sector";
-        const string osc8  = "\x1b]8;;";
-        const string st    = "\x1b\\";
-        // ANSI: light-violet background (RGB 180 130 220), bright-white foreground, bold
-        const string bgOn  = "\x1b[48;2;180;130;220m\x1b[97m\x1b[1m";
-        const string bgOff = "\x1b[0m";
-        Console.Error.WriteLine($"{bgOn}  TestStand MCP: developed by {osc8}{url}{st}Zühlke{osc8}{st} Claude  {bgOff}");
-        Console.Error.WriteLine();
+        if (showConsole)
+        {
+            // OSC 8 hyperlink: clickable "Zühlke" in terminals that support ANSI hyperlinks
+            // (Windows Terminal, VS Code terminal, etc.)
+            const string url   = "https://www.zuehlke.com/en/industries/industrial-sector";
+            const string osc8  = "\x1b]8;;";
+            const string st    = "\x1b\\";
+            // ANSI: light-violet background (RGB 180 130 220), bright-white foreground, bold
+            const string bgOn  = "\x1b[48;2;180;130;220m\x1b[97m\x1b[1m";
+            const string bgOff = "\x1b[0m";
+            Console.Error.WriteLine($"{bgOn}  TestStand MCP: developed by {osc8}{url}{st}Zühlke{osc8}{st} Claude  {bgOff}");
+            Console.Error.WriteLine();
+        }
 
         // Explicit opt-in maintenance command — NEVER runs on the normal MCP serve path.
         // Mirrors .claude\agents\link-agents.bat: junctions %USERPROFILE%\.claude\agents to
@@ -183,16 +188,21 @@ internal class Program
         return Terminate(exitCode);
     }
 
+    private static IConfiguration LoadConfiguration(string[] args) => new ConfigurationBuilder()
+        .SetBasePath(AppContext.BaseDirectory)
+        .AddJsonFile("appsettings.json", optional: true)
+        .AddEnvironmentVariables("TESTSTAND_MCP_")
+        .AddCommandLine(args)
+        .Build();
+
+    /// <summary>Whether the server opens its own window with a banner and the last commands. On unless turned off.</summary>
+    private static bool ShowConsole(IConfiguration config) =>
+        !bool.TryParse(config["Server:Console"], out var wanted) || wanted;
+
     /// <summary>Configuration, services and station defaults, the same for the server and the command line.</summary>
     private static ServiceProvider BuildServices(string[] args, LogLevel? minimumLevel)
     {
-        // ── Configuration ─────────────────────────────────────────────────────
-        var config = new ConfigurationBuilder()
-            .SetBasePath(AppContext.BaseDirectory)
-            .AddJsonFile("appsettings.json", optional: true)
-            .AddEnvironmentVariables("TESTSTAND_MCP_")
-            .AddCommandLine(args)
-            .Build();
+        var config = LoadConfiguration(args);
 
         // ── Dependency Injection ──────────────────────────────────────────────
         var services = new ServiceCollection();
@@ -213,7 +223,9 @@ internal class Program
             p.GetRequiredService<TestStandToolRegistry>().CallToolAsync, GatewayOptions.From(config.GetSection("Gateway"))));
         services.AddSingleton<TestStandResourceProvider>();
         services.AddSingleton<TestStandPromptProvider>();
-        services.AddSingleton<McpServer>();
+        services.AddSingleton(p => new McpServer(p.GetRequiredService<ToolGateway>(),
+            p.GetRequiredService<TestStandResourceProvider>(), p.GetRequiredService<TestStandPromptProvider>(),
+            p.GetRequiredService<ILogger<McpServer>>()) { ShowCommandPanel = ShowConsole(config) });
 
         var sp = services.BuildServiceProvider();
 
