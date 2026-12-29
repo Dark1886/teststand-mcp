@@ -177,39 +177,39 @@ public class VersionInfoTests
     }
 
     [Test]
-    public void VersionTxt_Missing_ForATaggedBuild_NotesTheAbsenceAndKeepsVersionAndCommit()
+    public void VersionTxt_Missing_KeepsVersionAndCommit_WithoutANote()
     {
         var info = VersionInfo.Resolve(TaggedInformationalVersion, VersionTxtPath);
 
         Assert.That(info.Version, Is.EqualTo("1.9.0"));
         Assert.That(info.Commit, Is.EqualTo("abc123"));
         Assert.That(info.Tag, Is.Null);
-        Assert.That(info.Note, Does.Contain("absent"));
+        Assert.That(info.Note, Is.Null);
     }
 
     [Test]
-    public void VersionTxt_NullPath_ForATaggedBuild_NotesTheAbsence()
+    public void VersionTxt_NullPath_IsTheSameAsAMissingFile()
     {
         var info = VersionInfo.Resolve(TaggedInformationalVersion, versionTxtPath: null);
 
-        Assert.That(info.Note, Does.Contain("absent"));
+        Assert.That(info.Note, Is.Null);
     }
 
     // File.Exists never throws: a path with a NUL, and a directory that is called VERSION.txt, are both "not a file",
-    // which a tagged build reports as absent. Neither reaches the catch block of ReadReleaseMetadata.
+    // which is the same as no file. Neither reaches the catch block of ReadReleaseMetadata.
     [Test]
-    public void VersionTxt_PathWithAnIllegalCharacter_IsReportedAsAbsent()
+    public void VersionTxt_PathWithAnIllegalCharacter_IsTheSameAsAMissingFile()
     {
         var path = "C:\\bad\0name\\" + VersionTxtName;
 
         var info = VersionInfo.Resolve(TaggedInformationalVersion, path);
 
         Assert.That(info.Version, Is.EqualTo("1.9.0"));
-        Assert.That(info.Note, Is.EqualTo($"release metadata absent ({path} not found)"));
+        Assert.That(info.Note, Is.Null);
     }
 
     [Test]
-    public void VersionTxt_DirectoryCalledVersionTxt_IsReportedAsAbsent()
+    public void VersionTxt_DirectoryCalledVersionTxt_IsTheSameAsAMissingFile()
     {
         Directory.CreateDirectory(VersionTxtPath);
 
@@ -217,7 +217,7 @@ public class VersionInfoTests
 
         Assert.That(info.Version, Is.EqualTo("1.9.0"));
         Assert.That(info.Tag, Is.Null);
-        Assert.That(info.Note, Is.EqualTo($"release metadata absent ({VersionTxtPath} not found)"));
+        Assert.That(info.Note, Is.Null);
     }
 
     // The real exception path: the file exists, but opening it for reading fails (another process holds it
@@ -277,7 +277,7 @@ public class VersionInfoTests
         Assert.That(info.Note, Is.EqualTo("release metadata incomplete: no tag"));
     }
 
-    // ── Untagged builds: only the "absent" note is silent ─────────────────────
+    // ── An assembly without a version ─────────────────────────────────────────
 
     [Test]
     public void UntaggedBuild_WithoutVersionTxt_HasNoNote()
@@ -354,14 +354,13 @@ public class VersionInfoTests
     }
 
     [Test]
-    public void FormatForCli_TaggedBuildWithoutVersionTxt_AddsCommitAndTheAbsentNote()
+    public void FormatForCli_WithoutVersionTxt_AddsTheCommitAndNoNote()
     {
         var text = (VersionInfo.Resolve(TaggedInformationalVersion, VersionTxtPath) with { Arch = "x86" }).FormatForCli();
 
         Assert.That(text, Is.EqualTo(Lines(
             "TestStand MCP Server 1.9.0",
             "  commit: abc123",
-            "  arch:   x86",
-            $"  note:   release metadata absent ({VersionTxtPath} not found)")));
+            "  arch:   x86")));
     }
 }

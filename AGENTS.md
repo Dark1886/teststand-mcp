@@ -110,6 +110,15 @@ The rule is in `tool-contracts.md` (Reading the property tree); tests `T40`.
 - Input and the export model: `NonFiniteDoubleConverter.TryParse`/`Parse`/`Format` are the one text mapping. Every number write in `TestStandService` parses through it (only the two enum-ordinal sites keep `double.TryParse`, so an enumerator named `INF` stays a name), and the export formats through it. Before, `double.Parse("NaN")` silently wrote IND and the export wrote `NaN` for both, so a rebuild turned NAN into IND. TestStand's expression constants are case-insensitive (measured: `NaN` evaluates to NAN, `ind` to IND, `+Inf` to INF), and so is the parser.
 - Step results (measured on a Single Pass): a result holds `Status`, `Numeric`, `String`, `PassFail`, `TS.StepName`, `TS.StepType`; there is NO `TS.Result.*` and NO `TS.SequenceName`. A subsequence's results are under `TS.SequenceCall.ResultList` and its name in `TS.SequenceCall.Sequence`. The old reader probed the non-existent paths and a `ResultList` child and stopped at depth 2, so `status`, every measurement and every subsequence step were missing (the model callback alone is two levels deep). `CollectStepResults` / `FlattenStepResults`; tests `T40`.
 
+## Tool gateway for the Copilot SDK (2026-12-28)
+
+What a user sees is in the README (The tool gateway); tests `ToolGatewayTests`, `McpServerLoopTests`.
+- `src/Tools/ToolGateway.cs` stands between `McpServer` and `TestStandToolRegistry`; the command line goes around it. `tool-classes.json` says which tools only read and which arguments are sequence files. A new tool must be added there, or a test fails.
+- A read-only call may name a file only while `ITestStandService.IsSequenceFileOpen` is true for it, or below a `ReadFolders` folder. The state is asked for each call, never remembered: `GetSequenceFileEx` without `GetSeqFile_UpdateFromDisk` does not load a file that is in memory, and a closed one would be loaded again with its `SequenceFileLoad` callback. `start_execution` and `run_sequence` load a file without holding it in `_loadedSequenceFiles`, so it counts as not open.
+- `McpServer` runs the calls that use the engine one at a time. Only `find_tools` and `describe_tool` are answered beside a running call. Every engine call has a `CancellationToken`; `run_sequence` and `wait_for_execution` are the only tools that react to it. EOF on stdin cancels all of them.
+- Not run on TestStand yet: `T02` `IsSequenceFileOpen_FollowsOpenAndClose` and `T25` `RunSequence_Cancelled_TerminatesTheExecution_AndRunsItsCleanup`. Open: whether `Terminate` ends an execution that is paused on a run-time error (`Abort` does).
+- `-p:TestStandInterop=<folder>` compiles against an installed TestStand's API instead of the 23.0 package. The target is 2017, which has never been compiled against.
+
 ## TestStand interop version (2026-11-26)
 
 The rule is in `headless-and-tools.md` (Bitness).

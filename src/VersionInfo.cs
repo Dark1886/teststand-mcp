@@ -19,8 +19,9 @@ namespace TestStandMCP;
 /// the assembly cannot know — the tag, the build time and the run URL. <see cref="Arch"/> is the running
 /// process's architecture, which decides the TestStand bitness this install can drive.</para>
 ///
-/// <para><b>An untagged build is <c>0.0.0-dev</c></b> (the csproj default), never a made-up number.
-/// A missing, oversized or malformed <c>VERSION.txt</c> degrades to a <see cref="Note"/>; resolving a
+/// <para><b>The version is the one in the csproj</b>: the original's release this fork is based on, with
+/// <c>-copilot.N</c>. This fork has no release workflow, so there is usually no <c>VERSION.txt</c>.
+/// An oversized or malformed one degrades to a <see cref="Note"/>; resolving a
 /// version must never be able to stop the server from starting.</para>
 /// </summary>
 public sealed record VersionInfo(
@@ -37,7 +38,7 @@ public sealed record VersionInfo(
     /// <summary>The product's name — shown by <c>--version</c>, in <c>serverInfo</c> and in the logs.</summary>
     public const string ProductName = "TestStand MCP Server";
 
-    /// <summary>The version of a build nobody stamped (the csproj default).</summary>
+    /// <summary>The version of an assembly that carries none.</summary>
     public const string UntaggedVersion = "0.0.0-dev";
 
     private const char BuildMetadataSeparator = '+';
@@ -124,7 +125,7 @@ public sealed record VersionInfo(
     private sealed record ReleaseMetadata(
         string? Tag, string? BuiltAt, string? RunUrl, string? Note = null, bool IsAbsent = false);
 
-    private static ReleaseMetadata NoMetadata(string note, bool isAbsent = false) =>
+    private static ReleaseMetadata NoMetadata(string? note, bool isAbsent = false) =>
         new(Tag: null, BuiltAt: null, RunUrl: null, note, isAbsent);
 
     private static ReleaseMetadata ReadReleaseMetadata(string? versionTxtPath)
@@ -132,8 +133,7 @@ public sealed record VersionInfo(
         try
         {
             if (string.IsNullOrWhiteSpace(versionTxtPath) || !File.Exists(versionTxtPath))
-                return NoMetadata(
-                    $"release metadata absent ({versionTxtPath ?? VersionTxtFileName} not found)", isAbsent: true);
+                return NoMetadata(note: null, isAbsent: true);
 
             var length = new FileInfo(versionTxtPath).Length;
             if (length > MaxVersionTxtBytes)
@@ -158,17 +158,11 @@ public sealed record VersionInfo(
     }
 
     /// <summary>
-    /// An untagged build has no release metadata by design, so only the "absent" case is silent there;
-    /// a tagged build whose readable VERSION.txt lacks the tag is called out.
+    /// A build without VERSION.txt is no release and needs no note; one whose readable VERSION.txt lacks
+    /// the tag is called out.
     /// </summary>
-    private static string? NoteFor(ReleaseMetadata metadata, bool isTagged)
-    {
-        if (metadata.IsAbsent)
-            return isTagged ? metadata.Note : null;
-        if (metadata.Note is not null)
-            return metadata.Note;
-        return isTagged && metadata.Tag is null ? IncompleteTagNote : null;
-    }
+    private static string? NoteFor(ReleaseMetadata metadata, bool isTagged) =>
+        metadata.Note ?? (isTagged && !metadata.IsAbsent && metadata.Tag is null ? IncompleteTagNote : null);
 
     /// <summary>Recognised <c>key: value</c> lines only; the value keeps any further ':' (URLs, ISO times).</summary>
     private static Dictionary<string, string> ParseKeyValueLines(IEnumerable<string> lines)

@@ -4,8 +4,8 @@
 tool from a script or a shell. It uses the same code as the server and gives the same answers.
 
 You need TestStand installed and licensed on the machine, in the bitness of the exe (x86 or x64). There is
-nothing to register, and nothing keeps running between two commands. The exe is in the `bin` folder of the
-release zip; keep that folder together.
+nothing to register, and nothing keeps running between two commands. The exe is in
+`bin\x64\Debug\net8.0-windows` after a [build](../README.md#build); keep that folder together.
 
 ## Export sequence files
 

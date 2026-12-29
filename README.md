@@ -28,8 +28,9 @@ the Copilot SDK.
 
 The code modules your sequences call (DLLs, .NET assemblies, LabVIEW) must be 64-bit too.
 
-TestStand 2017 has no Python adapter, Sweep Loop or Stream Loop; they came with 2019. The gateway hides the
-Python tool.
+TestStand 2017 has no Python adapter, Sweep Loop or Stream Loop; they
+[came with 2019](https://www.ni.com/docs/en-US/bundle/teststand/page/teststand-2019-changes.html). The gateway
+hides the Python tool, and `validate_sequence_plan` reports a plan that uses one of them.
 
 ---
 
@@ -115,8 +116,17 @@ model picks them. It needs no TestStand.
 | `read_tool` | runs a hidden tool that only reads | no |
 | `run_tool` | runs any hidden tool | yes |
 
-Loading a sequence file can run code in it. `read_tool` and the read-only everyday tools therefore only touch
-files that an approved call has already opened, or files below a folder in `Gateway:ReadFolders`.
+**Reading files.** Loading a sequence file can run code in it. `read_tool` and the read-only everyday tools
+therefore only read a file while the server has it open, or a file below a folder in `Gateway:ReadFolders`.
+Opening a file asks for permission; once it is closed, reading it needs permission again.
+
+**Starting TestStand.** The first call that needs TestStand starts it, and that can be a read-only call that asks
+for nothing. It then uses the [environment](#teststand-environments-tsenv) from the settings.
+
+**Stopping.** When your app cancels a call that still waits, it is dropped. Cancelling a running `run_sequence`
+terminates the execution: its Cleanup steps still run, and the next call waits up to 30 seconds for them. Every
+other running tool goes on to its end, and an execution from `start_execution` goes on until `terminate_execution`.
+When your app closes the server's input, all of this happens to every call that is left, and then the server ends.
 
 ### Settings
 
@@ -125,8 +135,8 @@ Set them in the `appsettings.json` **next to the executable**, or as an argument
 | Setting | Default | Meaning |
 |---|---|---|
 | `Gateway:Mode` | `gateway` | `full` lists all 256 tools |
-| `Gateway:ReadFolders` | empty | folders whose `.seq` files may be read without a prompt |
-| `Gateway:EverydayTools`, `Gateway:ExcludedTools` | built in | replace the lists in `src/Tools/ToolGateway.cs` |
+| `Gateway:ReadFolders` | empty | folders, on a drive or a network share, whose `.seq` files may be read without a prompt |
+| `Gateway:EverydayTools`, `Gateway:ExcludedTools` | built in | replace the lists in `src/Tools/ToolGateway.cs`; `[]` is an empty list |
 | `Server:Console` | `true` | `false` = no console window; the log goes to the host's stderr |
 
 ---
@@ -423,6 +433,17 @@ because it locks the file:
 ```bat
 taskkill /F /IM TestStandMCP.exe
 ```
+
+The code is compiled against the API of TestStand 2023, so a tool that uses something newer than your TestStand
+fails when it is called. To see all of these at once, compile against the installed version; every error names
+something it lacks:
+
+```bat
+dotnet build TestStandMCP.csproj -p:Platform=x64 "-p:TestStandInterop=C:\Program Files\National Instruments\TestStand 2017\API\DotNET\Assemblies\CurrentVersion"
+```
+
+This does not cover calls that are only resolved at run time (`dynamic` in the code). Afterwards, build again
+without the option.
 
 Run the integration tests (they drive a real TestStand engine, so TestStand must be installed):
 

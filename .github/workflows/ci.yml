@@ -1,10 +1,12 @@
-# Pull-request check. TestStand is not installed on a GitHub runner, so the integration tests are left to
-# the pre-push hook on a station that has it (.githooks/README.md).
+# Checks for pull requests and for the branch this fork is built on. TestStand is not installed on a GitHub
+# runner, so the integration tests are left to the pre-push hook on a station that has it (.githooks/README.md).
 name: ci
 
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [copilot-baseline]
 
 permissions:
   contents: read
