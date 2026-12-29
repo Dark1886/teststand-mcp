@@ -40,9 +40,8 @@ if (-not (Test-Path $testProj)) {
 }
 
 # ── 1) Which bitnesses to test: one run per installed TestStand ─────────────
-# The x86 run keeps the default build (no Platform), which is x86; x64 needs -p:Platform=x64.
 $bitnesses = @(
-    @{ Arch = 'x86'; Bits = 32; Root = $ProgramFilesX86; Platform = @() }
+    @{ Arch = 'x86'; Bits = 32; Root = $ProgramFilesX86; Platform = @('-p:Platform=x86') }
     @{ Arch = 'x64'; Bits = 64; Root = $ProgramFiles64;  Platform = @('-p:Platform=x64') }
 )
 $runs = @()

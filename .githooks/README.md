@@ -6,7 +6,7 @@ Versioned Git hooks for TestStandMCP.
 
 `pre-push` runs the integration test suite (`Test/TestExecution`) before every
 push and **rejects the push unless all tests pass**. It runs the suite once per
-installed TestStand bitness: as x86 when 32-bit TestStand is installed, then as
+installed TestStand bitness: as x86 (`-p:Platform=x86`) when 32-bit TestStand is installed, then as
 x64 (`-p:Platform=x64`) when 64-bit TestStand is. A missing bitness is skipped
 with a note; a station with no TestStand at all cannot push. Both runs together
 take about twice as long as one.

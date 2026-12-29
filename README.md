@@ -1,12 +1,20 @@
-# TestStand MCP Server
+# TestStand MCP Server for the GitHub Copilot SDK
 
 <p align="center">
   <img src="docs/images/teststand-mcp-as-sketch.png" alt="Pencil sketch of a smiling AI assistant robot pointing at a TestStand sequence with a check mark" width="320">
 </p>
 
-An [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server that exposes NI TestStand as a set of AI-callable tools. Connect Claude directly to your TestStand engine to create, edit, and run test sequences through natural language.
+An [MCP](https://modelcontextprotocol.io) server that lets an agent built with the
+[GitHub Copilot SDK](https://github.com/github/copilot-sdk) create, edit and run NI TestStand sequences.
+The server has 256 tools but shows the agent 18: the everyday ones, and four that find and run the rest.
 
-Developed by [Zühlke](https://www.zuehlke.com/en/industries/industrial-sector).
+This is a fork of [Zuehlke/teststand-mcp](https://github.com/Zuehlke/teststand-mcp), developed by
+[Zühlke](https://www.zuehlke.com/en/industries/industrial-sector). It targets 64-bit TestStand 2017 and only
+the Copilot SDK.
+
+> **Not yet verified:** this fork has not run on Windows, with TestStand 2017 or with a Copilot model. The
+> original was tested with TestStand 2026 and asks for 2019 or later. NI does not list .NET 8, which this
+> server runs on, for TestStand 2017.
 
 ---
 
@@ -14,47 +22,112 @@ Developed by [Zühlke](https://www.zuehlke.com/en/industries/industrial-sector).
 
 | Requirement | Details |
 |---|---|
-| NI TestStand | 2019 or later (2026 recommended) |
-| .NET runtime | .NET 8 — x86 build of `Microsoft.NETCore.App`, `Microsoft.WindowsDesktop.App` and `Microsoft.AspNetCore.App` (all three required by the TestStand engine) |
-| Build toolchain | .NET 8 SDK or newer — the ordinary **x64** SDK is fine; `-p:Platform=x86` is what produces the 32-bit executable. No x86 SDK needed (only the x86 *runtime* above). |
-| Platform | Windows **x86** (the TestStand engine COM server is 32-bit) |
-| Any AI of your choice | E.g. a paid version of Claude with access to Claude Code in the Desktop App |
+| NI TestStand | 2017, 64-bit, installed and licensed |
+| .NET | The .NET 8 SDK, x64. To run a finished build elsewhere: the x64 .NET 8 Desktop **and** ASP.NET Core runtimes |
+| GitHub Copilot | An account the Copilot SDK can sign in with |
+
+The code modules your sequences call (DLLs, .NET assemblies, LabVIEW) must be 64-bit too.
+
+TestStand 2017 has no Python adapter, Sweep Loop or Stream Loop; they came with 2019. The gateway hides the
+Python tool.
 
 ---
 
-## Integration into Claude Desktop - Getting Started with the TestStand MCP Server
+## Getting started
 
-This MCP Server can be used with any AI tool that supports MCPs. The instructions below describe the Claude Desktop case on Windows:
+1. Build the server:
 
-1. Download the latest binary from the [releases section](https://github.com/Zuehlke/teststand-mcp/tags) (or build the project, see below)
-
-2. Open (or create) the Claude Desktop configuration file:
-
-   ```
-   %APPDATA%\Claude\claude_desktop_config.json
+   ```bat
+   dotnet build TestStandMCP.csproj -p:Platform=x64
    ```
 
-3. Add the `teststand` entry under `mcpServers`:
+   It is written to `bin\x64\Debug\net8.0-windows\TestStandMCP.exe`. Keep that folder together: the TestStand
+   rules for the agent are in its `skills` folder.
 
-   ```json
+2. Start it from your host app. This example (C#, `Microsoft.Copilot.SDK` 2.0.16) gives the agent the TestStand
+   tools and rules, and asks before every call that is not read-only:
+
+   ```csharp
+   using Microsoft.Copilot;
+   using Microsoft.Copilot.Rpc;
+   #pragma warning disable MCPSDK001 // PermissionDecision is marked experimental
+
+   var server = @"C:\Tools\teststand-mcp\TestStandMCP.exe";
+   var skills = Path.Combine(Path.GetDirectoryName(server)!, "skills");
+   await using var client = new CopilotClient(new CopilotClientOptions { Mode = CopilotClientMode.CodingAgent });
+   await client.StartAsync();
+   await using var session = await client.CreateSessionAsync(new CreateSessionOptions
    {
-     "mcpServers": {
-       "teststand": {
-         "command": "C:\\your_download_path\\TestStandMCP.exe"
-       }
-     }
+       // The TestStand tools, and what reads the TestStand rules. A shell would let the model work around the prompts.
+       Tools = new() { AvailableTools = ["mcp:*", "builtin:skill", "builtin:view"] },
+       Skills = new() { Directories = [skills] },
+       Mcp = new()
+       {
+           Servers = new Dictionary<string, McpServerConfig>
+           {
+               ["teststand"] = new McpStdioServerConfig
+               {
+                   Command = server,
+                   Args = ["--Server:Console=false"],
+                   Timeout = 600_000, // milliseconds; an import or an analysis can take minutes
+               },
+           },
+       },
+       Permissions = new()
+       {
+           OnRequest = (request, _) => Task.FromResult(request switch
+           {
+               PermissionRequestMcp { ReadOnly: true } => PermissionDecision.ApproveOnce(),
+               PermissionRequestMcp call when Confirm($"{call.ToolName} {call.Args}") => PermissionDecision.ApproveOnce(),
+               PermissionRequestRead read when Path.GetFullPath(read.Path).StartsWith(skills + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                   => PermissionDecision.ApproveOnce(),
+               _ => PermissionDecision.Reject("The user did not allow this."),
+           }),
+       },
+   });
+
+   static bool Confirm(string call)
+   {
+       Console.Write($"Allow {call}? [y/N] ");
+       return Console.ReadLine() == "y";
    }
+
+   await session.SendAndWaitAsync("Open C:\\Product\\Sequences\\Main.seq and list its steps.", TimeSpan.FromMinutes(10));
    ```
 
-   Adjust the path to match your actual download or build output location.
+   `run_tool` can run any tool, so show its arguments when you ask: they name the tool that will really run.
 
-4. Restart Claude Desktop. The TestStand tools will appear automatically.
+3. Ask for something: *"Open C:\Product\Sequences\Main.seq and list its steps."* The agent connects to TestStand
+   by itself.
 
-5. In your first message, ask Claude to connect to the engine:
+[`Test/CopilotHost`](Test/CopilotHost/README.md) is a small host that lists the tools and measures how well a
+model picks them. It needs no TestStand.
 
-   > *"Connect to the TestStand engine and open my sequence file."*
+---
 
-   Claude will call `connect_engine` automatically before any other tool.
+## The tool gateway
+
+| Tool | Does | Asks for permission |
+|---|---|---|
+| 14 everyday tools | connect, open, create, save, read steps, insert steps, run, read results | the ones that change or load something |
+| `find_tools` | finds hidden tools by a description of the task | no |
+| `describe_tool` | returns one tool's arguments | no |
+| `read_tool` | runs a hidden tool that only reads | no |
+| `run_tool` | runs any hidden tool | yes |
+
+Loading a sequence file can run code in it. `read_tool` and the read-only everyday tools therefore only touch
+files that an approved call has already opened, or files below a folder in `Gateway:ReadFolders`.
+
+### Settings
+
+Set them in the `appsettings.json` **next to the executable**, or as an argument such as `--Server:Console=false`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Gateway:Mode` | `gateway` | `full` lists all 256 tools |
+| `Gateway:ReadFolders` | empty | folders whose `.seq` files may be read without a prompt |
+| `Gateway:EverydayTools`, `Gateway:ExcludedTools` | built in | replace the lists in `src/Tools/ToolGateway.cs` |
+| `Server:Console` | `true` | `false` = no console window; the log goes to the host's stderr |
 
 ---
 
@@ -137,12 +210,12 @@ sequences.
   "Set Next Step" — a scope the ordinary expression tools cannot reach
 
 ### Adapters & Step Types
-- Load/unload adapters (LabVIEW, CVI, .NET, Python)
+- Load/unload adapters (LabVIEW, CVI, .NET)
 - Inspect adapter details and module parameters
 - List step types from loaded type palettes
 - **Typed code-module configuration** — dedicated tools to configure a step's module per adapter
   (`configure_dotnet_module`, `configure_dll_module`, `configure_labview_module`,
-  `configure_python_module`, `configure_sequence_call_module`); the step's adapter is switched
+  `configure_sequence_call_module`); the step's adapter is switched
   automatically when needed, and the code module's parameter interface is loaded afterwards
   (the editor's "Load Prototype")
 - Every module setting is **verified by reading it back**, so the result reports only what really
@@ -204,25 +277,17 @@ The environment is applied when the engine is created and is then **fixed for th
 process**, so it is a property of the server, not of a call. Configure it where the server is
 defined and restart the server to change it.
 
-**The recommended way — pin it in your MCP host's config** (`claude_desktop_config.json`,
-`.mcp.json`, …), so it holds no matter which tool runs first:
+**The recommended way: pass it where your host app starts the server**, so it holds no matter which tool
+runs first:
 
-```json
-{
-  "mcpServers": {
-    "teststand": {
-      "command": "C:\\path\\to\\TestStandMCP.exe",
-      "args": ["--TestStand:EnvironmentPath=C:\\MyProduct\\Config\\MyProduct.tsenv"]
-    }
-  }
-}
+```csharp
+Args = ["--Server:Console=false", @"--TestStand:EnvironmentPath=C:\MyProduct\Config\MyProduct.tsenv"],
 ```
 
-An environment variable does the same job if you prefer `env` over `args` — note the double
-underscore, which is how .NET maps a nested key:
+An environment variable does the same job. Note the double underscore, which is how .NET maps a nested key:
 
-```json
-"env": { "TESTSTAND_MCP_TestStand__EnvironmentPath": "C:\\MyProduct\\Config\\MyProduct.tsenv" }
+```csharp
+Env = new Dictionary<string, string> { ["TESTSTAND_MCP_TestStand__EnvironmentPath"] = @"C:\MyProduct\Config\MyProduct.tsenv" },
 ```
 
 **Or in `appsettings.json`** — the one **next to the executable**, which is the only one that is
@@ -334,7 +399,7 @@ TestStandMCP.exe --list-tools    # Print all registered tool names and descripti
 ## Notes
 
 - The server communicates over **stdin/stdout** using the MCP JSON-RPC protocol. Do not write anything else to stdout in a custom build.
-- Logging is written to **stderr** and is visible in the separate console window that opens automatically.
+- Logging is written to **stderr** and is shown in a console window of its own, unless `Server:Console` is `false`.
 - Always call `save_sequence_file` after editing a sequence to persist changes to disk.
 - Use `NI_Flow_If / NI_Flow_Else / NI_Flow_End` for conditional branching — never `Goto/Label`.
 - A `.seq` is written as compressed **binary** by default (`TOF1` magic, not text-searchable). Pass
@@ -346,30 +411,23 @@ TestStandMCP.exe --list-tools    # Print all registered tool names and descripti
 
 ## Build
 
-`PlatformTarget=x86` is what makes the output a 32-bit executable, so it can load the in-process
-32-bit TestStand COM server. The SDK itself may be x64:
+The bitness must match TestStand. A build is 64-bit unless you ask for `-p:Platform=x86`:
 
 ```bat
-dotnet build --configuration Debug --framework net8.0-windows -p:Platform=x86
+dotnet build TestStandMCP.csproj -p:Platform=x64
 ```
 
-The output executable is placed at:
-
-```
-bin\x86\Debug\net8.0-windows\TestStandMCP.exe
-```
-
-To rebuild after code changes, kill any running instance first — the engine keeps the file locked:
+The executable is `bin\x64\Debug\net8.0-windows\TestStandMCP.exe`. To rebuild, stop a running server first,
+because it locks the file:
 
 ```bat
 taskkill /F /IM TestStandMCP.exe
-dotnet build --configuration Debug --framework net8.0-windows -p:Platform=x86
 ```
 
 Run the integration tests (they drive a real TestStand engine, so TestStand must be installed):
 
 ```bat
-dotnet test Test\TestExecution\TestStandMCP.IntegrationTests.csproj --configuration Debug --framework net8.0-windows
+dotnet test Test\TestExecution\TestStandMCP.IntegrationTests.csproj -p:Platform=x64
 ```
 
 ---

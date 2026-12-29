@@ -63,7 +63,7 @@ Log "Transcript: $Transcript"
 
 # Resolve the server exe from the (portable) project dir unless the caller overrode it explicitly.
 if ([string]::IsNullOrWhiteSpace($Exe)) {
-  $Exe = Join-Path $ProjectDir "bin\x86\Debug\net8.0-windows\TestStandMCP.exe"
+  $Exe = Join-Path $ProjectDir "bin\x64\Debug\net8.0-windows\TestStandMCP.exe"
 }
 
 # Fail fast with a clear message if the required sequence paths were left at their placeholders.
@@ -80,7 +80,7 @@ if (-not $SkipBuild) {
   Start-Sleep -Milliseconds 500
   Push-Location $ProjectDir
   try {
-    & dotnet build --configuration Debug --framework net8.0-windows -p:Platform=x86
+    & dotnet build --configuration Debug --framework net8.0-windows -p:Platform=x64
     if ($LASTEXITCODE -ne 0) { throw "dotnet build failed (exit $LASTEXITCODE)" }
   } finally { Pop-Location }
   Log "Build OK."

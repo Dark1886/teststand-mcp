@@ -4,17 +4,17 @@
     <OutputType>Exe</OutputType>
     <!-- net8.0-windows: COM interop (TestStand engine) is a Windows-only feature.
          The TestStand engine COM server is in-process, so the host's bitness must match the
-         TestStand install it drives: x86 for 32-bit TestStand (the default), x64 for 64-bit. -->
+         TestStand install it drives: x64 for 64-bit TestStand (the default), x86 for 32-bit. -->
     <TargetFramework>net8.0-windows</TargetFramework>
     <LangVersion>latest</LangVersion>
     <AssemblyName>TestStandMCP</AssemblyName>
     <RootNamespace>TestStandMCP</RootNamespace>
     <Nullable>enable</Nullable>
-    <!-- PlatformTarget follows -p:Platform (x86 or x64, default x86) and gives the apphost
+    <!-- PlatformTarget follows -p:Platform (x86 or x64, default x64) and gives the apphost
          (TestStandMCP.exe) the same bitness. (No RuntimeIdentifier on purpose — keeps the
          output path bin\<platform>\Debug\net8.0-windows\ clean.) -->
-    <PlatformTarget>x86</PlatformTarget>
-    <PlatformTarget Condition="'$(Platform)' == 'x64'">x64</PlatformTarget>
+    <PlatformTarget>x64</PlatformTarget>
+    <PlatformTarget Condition="'$(Platform)' == 'x86'">x86</PlatformTarget>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
