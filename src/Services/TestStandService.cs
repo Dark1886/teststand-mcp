@@ -1169,7 +1169,7 @@ public sealed class TestStandService : ITestStandService
 
 
     // Watch expressions are an editor/GUI concept not available in the engine API;
-    // we keep them in memory so Claude can manage them across calls.
+    // we keep them in memory so the caller can manage them across calls.
     private readonly List<WatchExpressionInfo> _watchExpressions = new();
 
     /// <inheritdoc/>
@@ -7415,7 +7415,7 @@ public sealed class TestStandService : ITestStandService
                 ComputerName      = GetEngineProperty<string>("ComputerName") ?? Environment.MachineName,
                 McpServerDirectory= AppContext.BaseDirectory,
                 // scripts\ is shipped next to the exe (see the csproj <None Include="scripts\**"/>);
-                // expose the absolute path so the doc/presentation agents don't guess "<repo>\scripts".
+                // expose the absolute path so the caller of the doc/presentation generators doesn't guess "<repo>\scripts".
                 ScriptsDirectory  = Directory.Exists(Path.Combine(AppContext.BaseDirectory, "scripts"))
                     ? Path.Combine(AppContext.BaseDirectory, "scripts")
                     : "",
@@ -9458,7 +9458,7 @@ public sealed class TestStandService : ITestStandService
     /// and <c>MemberName</c> (the member that actually gets called) was never written.</item>
     /// <item><c>applied["assemblyPath"]</c> was recorded unconditionally and the fallback's bool was
     /// discarded, so <c>AppliedSettings</c> claimed success in every case. Exactly the
-    /// swallowed-failure pattern CLAUDE.md warns about for late-bound interop.</item>
+    /// swallowed-failure pattern AGENTS.md warns about for late-bound interop.</item>
     /// </list>
     /// <c>GetAssembly</c> has two <c>out</c> parameters, which do not marshal through the dynamic
     /// binder at all — hence the typed cast is required, not merely tidier.
@@ -9658,7 +9658,7 @@ public sealed class TestStandService : ITestStandService
         // For a VI in a packed library that load is process-fatal (native delay-load SEH 0xC06D007E,
         // uncatchable — it kills the server), so it is skipped rather than attempted: the VI path is
         // still written, and the note tells the caller to clone the pane instead. This used to be a
-        // "remember to pass load_prototype=false" rule in CLAUDE.md — nothing enforced it.
+        // "remember to pass load_prototype=false" rule in AGENTS.md — nothing enforced it.
         bool packedLib = InputGuards.IsPackedLibraryModulePath(viPath);
         return ConfigureModuleAsync(filePath, sequenceName, stepGroup, stepName, "LabVIEW", save,
             mod =>
@@ -11613,7 +11613,7 @@ public sealed class TestStandService : ITestStandService
 
     /// <summary>
     /// Reconstructs the FULL logon environment (Machine then User, per Windows semantics) onto a child
-    /// <see cref="System.Diagnostics.ProcessStartInfo"/>. A Claude/stdio-launched MCP host can inherit a
+    /// <see cref="System.Diagnostics.ProcessStartInfo"/>. A stdio-launched MCP host can inherit a
     /// heavily REDUCED environment (empirically ~15 vars vs. ~81 for a normal shell launch) that is
     /// MISSING the NI/TestStand variables (<c>TESTSTAND</c>, <c>TESTSTANDBIN</c>, <c>NIEXTCCOMPILERSUPP</c>,
     /// <c>NIDAQMXSWITCHDIR</c>, …) and core folders (<c>ProgramData</c>, <c>ALLUSERSPROFILE</c>,
@@ -14539,7 +14539,7 @@ public sealed class TestStandService : ITestStandService
             }
         }
 
-        // Give the worker the FULL logon environment. A Claude/stdio-launched MCP host inherits a
+        // Give the worker the FULL logon environment. A stdio-launched MCP host inherits a
         // stripped env (missing TESTSTAND*/NIEXTCCOMPILERSUPP/ProgramData/PUBLIC/…), which is the root
         // cause of the native .lvlibp delay-load fault (0xC06D007E) — the load works from a normal
         // PowerShell launch precisely because that has the complete env. Composing it here makes the

@@ -53,13 +53,12 @@ internal sealed class CliCommand
           TestStandMCP --brief                 print the working rules for an agent
 
           TestStandMCP --list-tools [--json]   all tools
-          TestStandMCP --setup-agents          link the shipped Claude agents into the user profile
           TestStandMCP --version
           TestStandMCP --help
 
         --tsenv names the TestStand environment (.tsenv). Station settings such as
         --TestStand:ConnectTimeoutSeconds=300 are accepted too.
-        Guide: https://github.com/Zuehlke/teststand-mcp/blob/main/docs/cli-mode.md
+        Guide: https://github.com/Dark1886/teststand-mcp/blob/main/docs/cli-mode.md
         """;
 
     /// <summary>The command, or null when the arguments ask for none, so the process serves MCP.</summary>

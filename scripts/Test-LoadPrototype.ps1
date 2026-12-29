@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Standalone diagnostic for load_module_prototype on a LabVIEW (.lvlibp) step.
-  Drives the TestStand MCP server over stdio (JSON-RPC) WITHOUT Claude, runs the async
+  Drives the TestStand MCP server over stdio (JSON-RPC) WITHOUT an AI client, runs the async
   prototype load, polls to completion, verifies the ViCall against a reference file, and
   writes a full transcript. Run this on the PC that has the RUNNING LabVIEW / Sequence Editor.
 

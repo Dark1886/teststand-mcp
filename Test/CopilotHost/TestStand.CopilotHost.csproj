@@ -19,7 +19,7 @@
     <!-- The gateway itself, so that "stub gateway" offers what the server offers. -->
     <Compile Include="..\..\src\Models\McpModels.cs" LinkBase="Server" />
     <Compile Include="..\..\src\Tools\SchemaBuilder.cs;..\..\src\Tools\ToolArguments.cs;..\..\src\Tools\ToolGateway.cs;..\..\src\Tools\ToolSearch.cs" LinkBase="Server" />
-    <EmbeddedResource Include="..\..\plugin\hooks\tool-classes.json" LogicalName="tool-classes.json" />
+    <EmbeddedResource Include="..\..\src\Tools\tool-classes.json" LogicalName="tool-classes.json" />
     <None Update="*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

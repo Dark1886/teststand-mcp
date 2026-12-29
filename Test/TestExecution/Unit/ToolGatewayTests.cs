@@ -66,6 +66,27 @@ public class ToolGatewayTests
         Assert.That(listed.Select(t => t.Name), Is.SupersetOf(new[] { "find_tools", "describe_tool", "read_tool", "run_tool" }));
     }
 
+    /// <summary>Loading a sequence file runs its callbacks, so the gateway must know every argument that names one.</summary>
+    [Test]
+    public void AReadOnlyTool_DeclaresItsPathArguments_AndIsNotOneRuledOut()
+    {
+        using var classes = Classes();
+        var root = classes.RootElement;
+        bool Declared(string list, string tool, string argument) => root.GetProperty(list).TryGetProperty(tool, out var arguments)
+            && (arguments.ValueKind == JsonValueKind.Array
+                ? arguments.EnumerateArray().Any(a => a.GetString() == argument) : arguments.TryGetProperty(argument, out _));
+        var allowed = Class("allow");
+        var undeclared = Catalog.Where(t => allowed.Contains(t.Name))
+            .SelectMany(t => JsonSerializer.SerializeToElement(t.InputSchema).GetProperty("properties").EnumerateObject()
+                .Where(p => p.Name.Contains("path", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("file", StringComparison.OrdinalIgnoreCase))
+                .Where(p => !Declared("pathArguments", t.Name, p.Name) && !Declared("notFileArguments", t.Name, p.Name))
+                .Select(p => $"{t.Name}.{p.Name}"));
+        Assert.That(undeclared, Is.Empty);
+        Assert.That(allowed.Intersect(root.GetProperty("neverAllow").EnumerateObject().Select(p => p.Name)), Is.Empty);
+        Assert.That(root.GetProperty("audit").EnumerateObject()
+            .Where(a => !Class(a.Value.GetProperty("decision").GetString()!).Contains(a.Name)).Select(a => a.Name), Is.Empty);
+    }
+
     [Test]
     public void EveryTool_IsClassified_AndDescribable_ExceptTheExcludedOnes()
     {

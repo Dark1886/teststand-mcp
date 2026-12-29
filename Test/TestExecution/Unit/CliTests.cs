@@ -47,7 +47,6 @@ public class CliTests
 
     [TestCase()]
     [TestCase("--TestStand:EnvironmentPath=C:\\x.tsenv")]
-    [TestCase("--setup-agents")]
     public void WhatStartsTheServerToday_StillDoes(params string[] args) =>
         Assert.That(CliCommand.Parse(args), Is.Null);
 

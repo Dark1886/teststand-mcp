@@ -38,7 +38,6 @@ internal class Program
     private const uint ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004;
 
     private const string LoadPrototypeWorkerFlag = "--load-prototype-worker";
-    private const string SetupAgentsFlag         = "--setup-agents";
 
     static async Task<int> Main(string[] args)
     {
@@ -112,17 +111,9 @@ internal class Program
             // ANSI: light-violet background (RGB 180 130 220), bright-white foreground, bold
             const string bgOn  = "\x1b[48;2;180;130;220m\x1b[97m\x1b[1m";
             const string bgOff = "\x1b[0m";
-            Console.Error.WriteLine($"{bgOn}  TestStand MCP: developed by {osc8}{url}{st}Zühlke{osc8}{st} Claude  {bgOff}");
+            Console.Error.WriteLine($"{bgOn}  TestStand MCP: developed by {osc8}{url}{st}Zühlke{osc8}{st}  {bgOff}");
             Console.Error.WriteLine();
         }
-
-        // Explicit opt-in maintenance command — NEVER runs on the normal MCP serve path.
-        // Mirrors .claude\agents\link-agents.bat: junctions %USERPROFILE%\.claude\agents to
-        // the .claude\agents folder shipped next to this exe, so Claude Code sees the deployed
-        // agents user-wide. Meaningless under non-Claude hosts (Copilot etc.) that don't read
-        // ~/.claude/agents — which is exactly why it stays a deliberate manual step.
-        if (args.Contains(SetupAgentsFlag))
-            return SetupAgents();
 
         var sp = BuildServices(args, minimumLevel: null);
 
@@ -235,14 +226,11 @@ internal class Program
         // TestStand ENVIRONMENT belongs in configuration, not in a per-call parameter: it can only be
         // chosen before the engine is created, so it is a property of the server process, and MCP
         // hosts configure a server exactly once — through args/env in their mcp.json.
-        // The plugin's optional userConfig value arrives under its OWN key (TestStand:PluginEnvironmentPath)
-        // and only wins when it holds a real path, so an unset plugin setting never masks a machine-wide
-        // TESTSTAND_MCP_TestStand__EnvironmentPath (see EnvironmentPathSetting).
         // Deliberately NOT reading the older TestStand:AutoConnect / TestStand:EnginePath keys: they
         // have never been consumed, and quietly activating them now would change behaviour on any
         // station that filled them in expecting them to work.
         sp.GetRequiredService<ITestStandService>().ApplyStationDefaults(
-            environmentPath:       EnvironmentPathSetting.Resolve(config["TestStand:PluginEnvironmentPath"], config["TestStand:EnvironmentPath"]),
+            environmentPath:       config["TestStand:EnvironmentPath"],
             environmentAutoDetect: bool.TryParse(config["TestStand:EnvironmentAutoDetect"], out var autoDetect) && autoDetect,
             connectTimeoutSeconds: int.TryParse(config["TestStand:ConnectTimeoutSeconds"], out var timeout) ? timeout : 0);
 
@@ -315,76 +303,6 @@ internal class Program
         foreach (var tool in tools)
             output.WriteLine($"  {tool.Name,-35} {tool.Description}");
         output.WriteLine();
-    }
-
-    /// <summary>
-    /// Creates a directory junction %USERPROFILE%\.claude\agents → the .claude\agents folder
-    /// shipped next to this executable, mirroring .claude\agents\link-agents.bat so Claude Code
-    /// picks up the deployed agents user-wide. Junctions need no admin rights. Aborts (non-zero)
-    /// if the target already exists as a REAL directory, so a user's own agents are never clobbered.
-    /// Explicit opt-in only — this is never invoked on the MCP serve path.
-    /// </summary>
-    private static int SetupAgents()
-    {
-        string src  = Path.Combine(AppContext.BaseDirectory, ".claude", "agents")
-                          .TrimEnd(Path.DirectorySeparatorChar);
-        string link = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".claude", "agents");
-
-        Console.Error.WriteLine();
-        Console.Error.WriteLine($"  Junction : {link}");
-        Console.Error.WriteLine($"  Target   : {src}");
-        Console.Error.WriteLine();
-
-        if (!Directory.Exists(src))
-        {
-            Console.Error.WriteLine($"  [ERROR] Agents source folder not found: {src}");
-            return 1;
-        }
-
-        // Ensure the parent .claude directory exists
-        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
-
-        // Handle an existing target
-        if (Directory.Exists(link))
-        {
-            bool isReparse = (new DirectoryInfo(link).Attributes & FileAttributes.ReparsePoint) != 0;
-            if (isReparse)
-            {
-                Console.Error.WriteLine("  Existing link found - removing and recreating...");
-                Directory.Delete(link, false); // removes only the junction, not the target contents
-            }
-            else
-            {
-                Console.Error.WriteLine($"  [ABORTED] \"{link}\" already exists as a real directory.");
-                Console.Error.WriteLine("            Please back up/remove its contents and run again.");
-                return 1;
-            }
-        }
-
-        // Create the junction via cmd's mklink /J (needs no admin rights; Directory.CreateSymbolicLink
-        // would create a symlink requiring privilege / Developer Mode).
-        var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{src}\"")
-        {
-            UseShellExecute        = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError  = true
-        };
-        using var proc = System.Diagnostics.Process.Start(psi)!;
-        proc.StandardOutput.ReadToEnd();
-        string err = proc.StandardError.ReadToEnd();
-        proc.WaitForExit();
-
-        if (proc.ExitCode != 0)
-        {
-            Console.Error.WriteLine($"  [ERROR] Failed to create the junction. {err.Trim()}");
-            return 1;
-        }
-
-        Console.Error.WriteLine("  Done. All projects now use the agents from this folder.");
-        Console.Error.WriteLine();
-        return 0;
     }
 
     /// <summary>

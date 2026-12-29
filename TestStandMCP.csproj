@@ -32,39 +32,25 @@
     <EmbeddedResource Remove="Test\**" />
   </ItemGroup>
 
-  <!-- Ship the guidance + agent files INTO the build output so a deployed bin\ folder is
-       self-contained. On the target PC, .claude\agents\link-agents.bat junctions
-       %USERPROFILE%\.claude\agents to this deployed .claude\agents folder (see that .bat).
-       - CLAUDE.md / README.md are already default-included as <None>, so we <Update> them
-         (an <Include> would raise a duplicate-item error).
-       - .claude\** is excluded by the SDK default globs (**/.*/**), so the agent files must
-         be added explicitly via <Include>. The Link metadata preserves the .claude\agents
-         subpath in the output; PreserveNewest keeps the copy incremental.
-       - scripts\** (the Python doc/presentation generators + their sibling HTML template)
-         are shipped alongside so a deployed bin\ is self-contained: the doc- and
-         presentation-generator agents run from ANY working directory once junctioned
-         user-wide, so a working-directory-relative "<repo>\scripts" path would not exist.
-         The agents resolve the real location via get_engine_paths → ScriptsDirectory
-         (= AppContext.BaseDirectory\scripts), which points exactly here. -->
+  <!-- Shipped next to the exe: the TestStand rules, as a skill folder for the host and for "brief" on the
+       command line, and the Python document and presentation generators, which get_engine_paths
+       reports as scriptsDirectory. -->
   <ItemGroup>
-    <None Update="CLAUDE.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="skills\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="README.md" CopyToOutputDirectory="PreserveNewest" />
     <!-- The configuration is loaded with SetBasePath(AppContext.BaseDirectory), so appsettings.json
          only ever takes effect from NEXT TO THE EXE. Without this copy the file was read from
          nowhere: AddJsonFile is optional, so it failed silently, and every key in it — including the
          long-dead TestStand:EnginePath — looked configurable while being unreachable. -->
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include=".claude\agents\**\*"
-          Link=".claude\agents\%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest" />
     <None Include="scripts\**\*"
           Link="scripts\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Which tools only read and which arguments are files: the gateway's source, shared with the hooks. -->
+  <!-- Which tools only read and which arguments are files: the gateway's source. -->
   <ItemGroup>
-    <EmbeddedResource Include="plugin\hooks\tool-classes.json" LogicalName="tool-classes.json" />
+    <EmbeddedResource Include="src\Tools\tool-classes.json" LogicalName="tool-classes.json" />
   </ItemGroup>
 
   <!-- NI's official requirement for hosting the TestStand engine under .NET Core/8: the engine

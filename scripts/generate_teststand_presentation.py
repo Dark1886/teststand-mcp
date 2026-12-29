@@ -25,7 +25,7 @@ The TestStand installation is auto-discovered under
 --teststand-dir or the TS_DOC_TESTSTAND_DIR environment variable.
 
 --------------------------------------------------------------------------------
-data.json contract (UTF-8) — produced by the teststand-presentation-generator agent
+data.json contract (UTF-8)
 --------------------------------------------------------------------------------
 {
   "title": "TFW_ExampleModule",           # header title (usually file name w/o ext)

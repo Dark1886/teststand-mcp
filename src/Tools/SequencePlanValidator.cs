@@ -177,7 +177,7 @@ public static class SequencePlanValidator
                 Err("E_DUP_NAME", $"Duplicate step name '{name}' — names must be unique (lookups by name break otherwise).", i, label);
 
             if (Forbidden.Contains(type))
-                Err("E_FORBIDDEN_TYPE", $"Step type '{type}' is forbidden (CLAUDE.md). Use NI_Flow_* constructs instead.", i, label);
+                Err("E_FORBIDDEN_TYPE", $"Step type '{type}' is forbidden. Use NI_Flow_* constructs instead.", i, label);
             else if (!IsKnownType(type))
                 // Advisory only: the validator is engine-free, so it cannot know every INSTALLED
                 // step type (custom types, utility types like NI_LV_RunVIAsynchronously). The

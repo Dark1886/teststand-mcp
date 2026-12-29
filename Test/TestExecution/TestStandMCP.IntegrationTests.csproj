@@ -25,7 +25,6 @@
     <Compile Include="..\..\src\Services\TestStandService.cs" Link="Shared\TestStandService.cs" />
     <Compile Include="..\..\src\Services\TestStandInstallLocator.cs" Link="Shared\TestStandInstallLocator.cs" />
     <Compile Include="..\..\src\Services\TestStandEnvironmentLocator.cs" Link="Shared\TestStandEnvironmentLocator.cs" />
-    <Compile Include="..\..\src\Services\EnvironmentPathSetting.cs" Link="Shared\EnvironmentPathSetting.cs" />
     <Compile Include="..\..\src\Services\SequenceEditorService.cs" Link="Shared\SequenceEditorService.cs" />
     <Compile Include="..\..\src\Tools\SequencePlanValidator.cs" Link="Shared\SequencePlanValidator.cs" />
     <Compile Include="..\..\src\Tools\InputGuards.cs" Link="Shared\InputGuards.cs" />
@@ -44,7 +43,7 @@
     <Compile Include="..\..\src\Tools\ToolGateway.cs" Link="Shared\ToolGateway.cs" />
     <Compile Include="..\..\src\Tools\TestStandProviders.cs" Link="Shared\TestStandProviders.cs" />
     <Compile Include="..\..\src\McpServer.cs" Link="Shared\McpServer.cs" />
-    <EmbeddedResource Include="..\..\plugin\hooks\tool-classes.json" LogicalName="tool-classes.json" />
+    <EmbeddedResource Include="..\..\src\Tools\tool-classes.json" LogicalName="tool-classes.json" />
     <None Include="..\CopilotHost\requests.json" Link="requests.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\..\src\VersionInfo.cs" Link="Shared\VersionInfo.cs" />
     <Compile Include="..\..\src\InformationalCommands.cs" Link="Shared\InformationalCommands.cs" />

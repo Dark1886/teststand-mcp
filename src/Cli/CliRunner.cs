@@ -49,8 +49,10 @@ internal sealed class CliRunner
             {
                 case CliMode.Help:  _output.WriteLine(CliCommand.Usage); return Answered;
                 case CliMode.Brief:
-                    // The rules file every release ships beside the exe, generated from the plugin skill.
-                    _output.WriteLine(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "CLAUDE.md")));
+                    var rules = Path.Combine(AppContext.BaseDirectory, "skills", "teststand-rules");
+                    _output.WriteLine(await File.ReadAllTextAsync(Path.Combine(rules, "SKILL.md")));
+                    foreach (var file in Directory.GetFiles(Path.Combine(rules, "references")).OrderBy(f => f, StringComparer.Ordinal))
+                        _output.WriteLine(await File.ReadAllTextAsync(file));
                     return Answered;
                 case CliMode.Tools:        return ListTools(command.Text ?? "");
                 case CliMode.DescribeTool: return DescribeTool(command.Text!);

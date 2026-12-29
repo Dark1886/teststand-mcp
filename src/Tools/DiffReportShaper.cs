@@ -107,7 +107,7 @@ public static class DiffReportShaper
     /// truncated by the transport instead of by the tool, which loses the tallies that actually say
     /// where the work is. So the cap is applied by default and the truncation is reported; pass
     /// max_results=0 for the unlimited behaviour. This used to be a "always start with
-    /// summary_only=true" rule in CLAUDE.md that nothing enforced.
+    /// summary_only=true" rule in AGENTS.md that nothing enforced.
     /// </summary>
     public const int DefaultMaxResults = 150;
 

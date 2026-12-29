@@ -51,7 +51,6 @@ public class InformationalCommandsTests
         Assert.That(InformationalCommands.Parse(new string[0]), Is.EqualTo(InformationalCommand.None));
     }
 
-    [TestCase("--setup-agents")]
     [TestCase("--VERSION")]
     [TestCase("--list-tools=true")]
     [TestCase("-version")]

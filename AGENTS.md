@@ -1,21 +1,12 @@
-# TestStandMCP — Behavior Rules for Claude
+# TestStandMCP: notes for coding agents
 
-<!-- skill-imports:begin -->
-## User-facing rules (imported from the plugin skill)
+## User-facing rules
 
-The rules a plugin user needs live in the `teststand-rules` skill, which is their single source: edit them there, never here. The imports below load them into every session in this repository. `build/Test-SkillSources.ps1` fails when a moved heading reappears in this file or an import dangles; it cannot see a rule restated in a sentence, so keep only the developer fact (measurement, history, test ID, source pointer) in the sections below and point to the skill file for the rule.
+The rules for working with TestStand live in the `teststand-rules` skill, which is their single source: edit them there, never here. Read `skills/teststand-rules/SKILL.md` and the reference it names before any TestStand work. Keep only the developer fact (measurement, history, test ID, source pointer) in the sections below.
 
-@plugin/skills/teststand-rules/SKILL.md
-@plugin/skills/teststand-rules/references/rebuild.md
-@plugin/skills/teststand-rules/references/sequence-design.md
-@plugin/skills/teststand-rules/references/agents.md
-@plugin/skills/teststand-rules/references/headless-and-tools.md
-@plugin/skills/teststand-rules/references/tool-contracts.md
-<!-- skill-imports:end -->
+## Developer notes behind the rules
 
-## Developer notes behind the imported rules
-
-The skill states each rule for a plugin user: no dates, no test IDs, no class names. The facts below are the developer side of the same rules: measurements, history, the suites that pin them and the source that implements them. Each bullet names the skill file that holds the rule.
+The skill states each rule for a user: no dates, no test IDs, no class names. The facts below are the developer side of the same rules: measurements, history, the suites that pin them and the source that implements them. Each bullet names the skill file that holds the rule.
 
 **Export/import and rebuild fidelity** (`rebuild.md`)
 - Measured 2026-07-29 on 8 sequences of `TFW_MDC_com_Python.seq` (47 steps, 13 object-oriented Python steps, 5 LabVIEW `.lvlibp` steps, 1 cross-file SequenceCall): **3 MCP calls and ZERO FileDiffer differences inside the imported scope** (the only rows left are the 22 sequences not imported). The same rebuild with the granular tools took ~700 calls, 3 diff iterations and left 224 differences.
@@ -35,8 +26,7 @@ The skill states each rule for a plugin user: no dates, no test IDs, no class na
 - Per-sequence clone recipe: memory `teststand-whole-sequence-clone-rebuild-2026-07-08`.
 - `set_step_property_flags` (measured 2026-10-24, TestStand 2026 Q3): a plain `SetFlags` REPLACES the bitfield. `0x4` then `0x80` (no `exact`) reads back `0x400080`, so `0x4` is gone; `exact=true` gives the same result; the engine keeps its own `0x400000` bit in both modes. The earlier "SetFlags only ever turns bits ON" descriptions and comments were wrong and are fixed; the `exact` path (`SetExactFlags`) stays as the verified write (read-back check, then `SetInstanceOverrideFlags`).
 
-**Agents** (`agents.md`)
-- The builder rule exists because `AskUserQuestion` is unavailable to spawned subagents; the orchestrator opens `.claude/agents/teststand-sequence-builder.md` and runs its workflow itself.
+**Generators**
 - Doc generator: `scripts/generate_teststand_doc.py` (data JSON, dependency diagram via headless Edge/Chrome, `.docx` via python-docx; run with the `py` launcher, plain `python` is not on PATH).
 - Presentation generator: `scripts/generate_teststand_presentation.py` plus `scripts/presentation_template.html`; icons via Pillow from `...\National Instruments\TestStand*\Components`; modelled on `.Demo_jcm/TSmcp_demo/index.html` but WITHOUT the QR code / NI-Gold-Partner image. TestStand 2026's Sequence Editor renders its UI with embedded Chromium (CEF), opaque to Windows UI automation (memory `teststand-seqedit-cef-no-automation`); manual PNGs plus `_manifest.json` can be embedded via `--shots-dir`.
 
@@ -48,7 +38,7 @@ The skill states each rule for a plugin user: no dates, no test IDs, no class na
 - Live thread context (`T29`): the access path is `Thread.GetSequenceContext(frame).AsPropertyObject()`, the ThisContext tree. No active frame raises `InvalidOperationException`, a bad `call_stack_index` `ArgumentOutOfRangeException`, an unknown execution `KeyNotFoundException`.
 - Validation: `validate_sequence_plan` `T10`, `T31`; `audit_sequence_references` `T28` (pure logic in `ReferenceAuditor`); since 2026-07 the plan validator also checks `Parameters.X` when a `parameters` list is passed. The Select/Case structure is enforced by `E_CASE_WITHOUT_SELECT` / `E_UNCLOSED_BLOCK`; flow-step configurability was established by a property-tree audit.
 - Analyzer measured 2026-07-29: ~511 s on the 30-sequence `TFW_MDC_com_Python.seq` once Python 3.11 and LabVIEW were installed and running, versus seconds before when every load failed instantly (a 360 s poll budget looked exactly like a hang). The counting rules are `NI_SequenceFileCount` / `NI_SequenceCount` / `NI_StepCount`. The old 120 s timeout was dead code: `proc.StandardOutput.ReadToEnd()` blocks until the child closes the pipe, so `WaitForExit(120_000)` afterwards always returned true; the pipes now drain via `ReadToEndAsync` and `WaitForExit` enforces `timeout_seconds` (default 900), killing the process tree.
-- Both bitnesses (2026-10-25, plan `plans/dual-bitness-plugins.md`): the unchanged code built and ran for x64 in a spike (connect, Single Pass `Passed`, diff, analyzer against 64-bit TestStand); after the analyzer template fix the suite was 660/660 on each engine. That fix (`cab876a`): the built-in analyzer project header needs `buildversion`, or the engine rejects it as "not a property object file" (-17100) and `AnalyzerApp.exe` blocks on a modal dialog. Only a station without a saved `MyAnalyzerProject.tsaproj` uses the template, which is why it showed on 32-bit TestStand 2026 only. Measured through the engine API on both bitnesses, no dialog. Station record: `docs/validation/dual-bitness.md`.
+- Both bitnesses (2026-10-25): the unchanged code built and ran for x64 in a spike (connect, Single Pass `Passed`, diff, analyzer against 64-bit TestStand); after the analyzer template fix the suite was 660/660 on each engine. That fix (`cab876a`): the built-in analyzer project header needs `buildversion`, or the engine rejects it as "not a property object file" (-17100) and `AnalyzerApp.exe` blocks on a modal dialog. Only a station without a saved `MyAnalyzerProject.tsaproj` uses the template, which is why it showed on 32-bit TestStand 2026 only. Measured through the engine API on both bitnesses, no dialog. Station record: `docs/validation/dual-bitness.md`.
 - Analyzer async (2026-07-09): `AnalyzerJob` / `StartAnalyzerJob` / `GetAnalysisStatusAsync` in `TestStandService`, jobs kept in `_analyzerJobs` ~10 min, mirroring the `load_module_prototype` async-job infrastructure. No isolated worker is needed: the fault-prone module loads already happen inside `AnalyzerApp.exe`, which a native `.lvlibp` fault kills without taking the server down. Verified by `T14.AnalyzeDetailed_Async_ReturnsJobThenSameResultAsSync`.
 
 ---

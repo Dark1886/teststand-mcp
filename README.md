@@ -321,30 +321,12 @@ palettes and station globals resolve from another `CommonAppData`.
 
 ---
 
-## Agents
-
-Three Claude agents ship next to the executable (`.claude\agents\`) and build on the read-only
-tools. Run `TestStandMCP.exe --setup-agents` once to make Claude Code see them in every project.
-
-| Agent | Turns a `.seq` into |
-|---|---|
-| `teststand-doc-generator` | A **Word document** — title, real table of contents, one section per sequence with its parameter table and a flow-indented step listing (original TestStand icons, tinted), plus a rendered call-dependency diagram |
-| `teststand-presentation-generator` | A single self-contained **HTML presentation** — Setup/Main/Cleanup phase cards, clickable subsequences, and a code-vs-flowchart compare view with the original step icons in full color |
-| `teststand-sequence-builder` | A **new sequence** built from a flowchart or written test description, asking per step whether to link a `SequenceCall` or insert a placeholder |
-
-Both generators are read-only toward TestStand and can be given the output language.
-
----
-
 ## Useful CLI Flags
 
 ```bat
 TestStandMCP.exe --help          # All commands, including export and --call (see "command line" above)
 TestStandMCP.exe --version       # Print version and exit
 TestStandMCP.exe --list-tools    # Print all registered tool names and descriptions
-TestStandMCP.exe --setup-agents  # Junction %USERPROFILE%\.claude\agents to the agents
-                                 # shipped next to the exe, so Claude Code picks them
-                                 # up in every project (see "Agents" above)
 ```
 
 ---

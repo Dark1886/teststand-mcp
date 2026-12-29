@@ -6,8 +6,8 @@ namespace TestStandMCP.Tools;
 
 /// <summary>
 /// Pure, engine-free input guards shared by the MCP tool handlers and service. They encode
-/// hard-won TestStand behavioural facts (see CLAUDE.md / memory) directly in the server so the
-/// protections travel WITH the MCP — instead of living only in the client's CLAUDE.md/memory and
+/// hard-won TestStand behavioural facts (see AGENTS.md / memory) directly in the server so the
+/// protections travel WITH the MCP — instead of living only in the client's AGENTS.md/memory and
 /// being lost the moment another client (or a fresh session) drives the tools. Every method is
 /// static and deterministic, so they are unit-testable without a live TestStand engine.
 /// </summary>

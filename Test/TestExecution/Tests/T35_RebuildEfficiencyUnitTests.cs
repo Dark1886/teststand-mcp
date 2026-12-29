@@ -706,7 +706,7 @@ public class T35_RebuildEfficiencyUnitTests
         Assert.That(props[1].Value, Is.EqualTo("Open"));
     }
 
-    // ── Packed-library guard — the rule that used to live only in CLAUDE.md ───────
+    // ── Packed-library guard — the rule that used to live only in AGENTS.md ───────
     //
     // An IN-PROCESS prototype load of a VI inside a .lvlibp raises the uncatchable delay-load SEH
     // 0xC06D007E and kills the server process. That was documented in three places and enforced
