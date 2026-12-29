@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- net8.0 like the server, so that one .NET SDK builds both; the SDK supports it through netstandard2.0. -->
+    <!-- The permission and MCP listing APIs are marked experimental; the pinned version keeps them still. -->
+    <NoWarn>$(NoWarn);MCPSDK001</NoWarn>
+    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
+    <RootNamespace>TestStand.CopilotHost</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Pinned on purpose: the SDK changes its public options between releases. -->
+    <PackageReference Include="Microsoft.Copilot.SDK" Version="2.0.16" />
+    <None Update="*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
