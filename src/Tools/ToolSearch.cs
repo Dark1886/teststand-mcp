@@ -27,6 +27,9 @@ internal sealed class ToolSearch
         ["html"] = "report", ["check"] = "audit validate", ["who"] = "user", ["value"] = "variable",
     };
 
+    // Quoted names and paths are the user's own words: they match a tool only by chance.
+    private static readonly Regex Literals = new("\"[^\"]*\"|[A-Za-z]:[\\\\/]\\S*");
+
     private readonly List<(McpTool Tool, Dictionary<string, int> Words, int Length)> _documents;
     private readonly Dictionary<string, int> _toolsWith;
     private readonly double _averageLength;
@@ -51,7 +54,7 @@ internal sealed class ToolSearch
     public IEnumerable<McpTool> Find(string query, int count)
     {
         var weights = new Dictionary<string, double>();
-        foreach (var word in Words(query)) weights[word] = 1;
+        foreach (var word in Words(Literals.Replace(query, " ")).DefaultIfEmpty(query)) weights[word] = 1;
         foreach (var (said, meant) in Synonyms)
             if (weights.GetValueOrDefault(Stem(said)) == 1)
                 foreach (var word in Words(meant)) weights.TryAdd(word, SynonymWeight);

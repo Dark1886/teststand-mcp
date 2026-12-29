@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using TestStandMCP.Models;
 using TestStandMCP.Services;
@@ -17,7 +18,7 @@ public class TestStandToolRegistry
     private readonly ISequenceEditorService _seqEditor;
     private readonly ILogger<TestStandToolRegistry> _logger;
     private readonly Dictionary<string, McpTool> _tools = new();
-    private readonly Dictionary<string, Func<JsonElement?, Task<CallToolResult>>> _handlers = new();
+    private readonly Dictionary<string, Func<JsonElement?, CancellationToken, Task<CallToolResult>>> _handlers = new();
     private readonly IReadOnlyList<McpTool> _toolList;
 
     /// <summary>Creates the registry and registers all tools.</summary>
@@ -36,14 +37,17 @@ public class TestStandToolRegistry
     /// <summary>Returns all registered tools.</summary>
     public IReadOnlyList<McpTool> GetTools() => _toolList;
 
-    /// <summary>Dispatches a <c>tools/call</c> request to the registered handler.</summary>
-    public async Task<CallToolResult> CallToolAsync(string name, JsonElement? arguments)
+    /// <summary>
+    /// Dispatches a <c>tools/call</c> request to the registered handler. Only <c>run_sequence</c> and
+    /// <c>wait_for_execution</c> react to a cancellation; every other tool runs to its end.
+    /// </summary>
+    public async Task<CallToolResult> CallToolAsync(string name, JsonElement? arguments, CancellationToken ct = default)
     {
         if (!_handlers.TryGetValue(name, out var handler))
             return Error($"Unknown tool: {name}");
         try
         {
-            return await handler(WithBackslashes(arguments));
+            return await handler(WithBackslashes(arguments), ct);
         }
         catch (Exception ex)
         {
@@ -771,7 +775,8 @@ public class TestStandToolRegistry
             "Run a sequence synchronously and return the complete result. Convenience wrapper around " +
             "start_execution + wait_for_execution. Also accepts a process-model entry point ('Single " +
             "Pass' runs the client through the model and returns step results; 'Test UUTs' pauses " +
-            "headless and will hit the wait timeout).",
+            "headless and will hit the wait timeout). Cancelling the call terminates the execution; its Cleanup " +
+            "steps still run. At the timeout the execution goes on: end it with terminate_execution.",
             s => s
                 .AddRequired("sequence_file_path", "string", "Path to the sequence file")
                 .AddRequired("sequence_name", "string", "Name of the sequence (or process-model entry point) to run")
@@ -3779,7 +3784,11 @@ public class TestStandToolRegistry
 
     private void Register(string name, string description,
         Action<SchemaObject> schema,
-        Func<JsonElement?, Task<CallToolResult>> handler)
+        Func<JsonElement?, Task<CallToolResult>> handler) => Register(name, description, schema, (args, _) => handler(args));
+
+    private void Register(string name, string description,
+        Action<SchemaObject> schema,
+        Func<JsonElement?, CancellationToken, Task<CallToolResult>> handler)
     {
         _tools[name]   = new McpTool
         {
@@ -4289,11 +4298,11 @@ public class TestStandToolRegistry
         return OkJson(info);
     }
 
-    private async Task<CallToolResult> WaitForExecutionAsync(JsonElement? args)
+    private async Task<CallToolResult> WaitForExecutionAsync(JsonElement? args, CancellationToken ct)
     {
         var id      = args!.Value.GetRequiredString("execution_id");
         var timeout = args!.Value.GetIntOrDefault("timeout_seconds", 300);
-        var result  = await _ts.WaitForExecutionAsync(id, timeout);
+        var result  = await _ts.WaitForExecutionAsync(id, timeout, ct);
         return OkJson(result);
     }
 
@@ -4317,13 +4326,13 @@ public class TestStandToolRegistry
         return Ok($"Execution {id} terminated.");
     }
 
-    private async Task<CallToolResult> RunSequenceAsync(JsonElement? args)
+    private async Task<CallToolResult> RunSequenceAsync(JsonElement? args, CancellationToken ct)
     {
         var path    = args!.Value.GetRequiredString("sequence_file_path");
         var seq     = args!.Value.GetRequiredString("sequence_name");
         var parms   = args!.Value.GetDictionaryOrNull("parameters");
         var timeout = args!.Value.GetIntOrDefault("timeout_seconds", 300);
-        var result  = await _ts.RunSequenceAsync(path, seq, parms, timeout);
+        var result  = await _ts.RunSequenceAsync(path, seq, parms, timeout, ct);
         return OkJson(result);
     }
 

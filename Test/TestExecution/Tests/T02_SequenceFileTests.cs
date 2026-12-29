@@ -60,6 +60,18 @@ public class T02_SequenceFileTests : TestBase
             "Closed file should not appear in loaded-files list");
     }
 
+    /// <summary>The gateway lets a read-only call reach a file while this is true.</summary>
+    [Test]
+    public async Task IsSequenceFileOpen_FollowsOpenAndClose()
+    {
+        Assert.That(Ts.IsSequenceFileOpen(TempSeqFile), Is.False);
+        await Ts.CreateSequenceFileAsync(TempSeqFile);
+        Assert.That(Ts.IsSequenceFileOpen(TempSeqFile), Is.True);
+        Assert.That(Ts.IsSequenceFileOpen(TempSeqFile.ToUpperInvariant()), Is.True, "Windows ignores the case of a path");
+        await Ts.CloseSequenceFileAsync(TempSeqFile);
+        Assert.That(Ts.IsSequenceFileOpen(TempSeqFile), Is.False);
+    }
+
     // ── File Properties (Comment / Version) ───────────────────────────────────
 
     [Test]

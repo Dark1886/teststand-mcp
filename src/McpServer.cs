@@ -23,7 +23,7 @@ public class McpServer
     private readonly TestStandPromptProvider _prompts;
     private readonly ILogger<McpServer> _logger;
     private readonly Queue<string> _commandHistory = new();
-    private readonly HashSet<string> _waiting = new(); // ids of engine calls that have not started
+    private readonly Dictionary<string, CancellationTokenSource> _engineCalls = new(); // waiting or running, by request id
     private int _panelLinesWritten;
 
     /// <summary>Whether the last commands are drawn on stderr, which needs a console window of its own.</summary>
@@ -76,12 +76,13 @@ public class McpServer
 
     /// <summary>
     /// Reads until EOF. Calls that reach the engine run one at a time, in the order they came, away from the
-    /// reading loop: a ping during a long import is answered at once.
+    /// reading loop: a ping or a tool search during a long import is answered at once. A cancelled call is not
+    /// answered, as MCP asks. EOF means that the client has gone, so it cancels every call.
     /// </summary>
     internal async Task ServeAsync(TextReader input, TextWriter output, CancellationToken ct = default)
     {
         using var writing = new SemaphoreSlim(1, 1);
-        var engineCalls = Task.CompletedTask;
+        var lastCall = Task.CompletedTask;
 
         while (!ct.IsCancellationRequested)
         {
@@ -124,17 +125,20 @@ public class McpServer
                 // notifications/initialized).
                 HandleNotification(request);
             }
-            else if (request.Method is "tools/call" or "resources/read")
+            else if (request.Method == "resources/read"
+                     || request.Method == "tools/call" && !_tools.NeedsNoEngine(TextParam(request, "name")))
             {
                 var id = request.Id.Value.GetRawText();
-                lock (_waiting) _waiting.Add(id);
-                var previous = engineCalls;
-                engineCalls = Task.Run(async () =>
+                var cancelling = new CancellationTokenSource();
+                lock (_engineCalls) _engineCalls[id] = cancelling;
+                var previous = lastCall;
+                lastCall = Task.Run(async () =>
                 {
                     await previous;
-                    bool wanted;
-                    lock (_waiting) wanted = _waiting.Remove(id);
-                    if (wanted) await WriteAsync(await DispatchAsync(request));
+                    if (cancelling.IsCancellationRequested) return;
+                    var response = await DispatchAsync(request, cancelling.Token);
+                    lock (_engineCalls) _engineCalls.Remove(id);
+                    if (!cancelling.IsCancellationRequested) await WriteAsync(response);
                 });
             }
             else
@@ -143,7 +147,9 @@ public class McpServer
             }
         }
 
-        await engineCalls;
+        lock (_engineCalls)
+            foreach (var call in _engineCalls.Values) call.Cancel();
+        await lastCall;
 
         async Task WriteAsync(JsonRpcResponse response)
         {
@@ -179,11 +185,14 @@ public class McpServer
                 _logger.LogInformation("Client completed initialization.");
                 break;
             case "notifications/cancelled":
-                // Only a call that still waits can be dropped; TestStand offers no way to interrupt a running one.
+                // A waiting call is dropped. A running one ends early only if its tool can: see TestStandToolRegistry.CallToolAsync.
                 if (req.Params is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("requestId", out var id))
-                    lock (_waiting)
-                        _logger.LogInformation("Client cancelled request {Id}: {Effect}", id.GetRawText(),
-                            _waiting.Remove(id.GetRawText()) ? "dropped" : "already running or done");
+                    lock (_engineCalls)
+                    {
+                        var known = _engineCalls.Remove(id.GetRawText(), out var call);
+                        call?.Cancel();
+                        _logger.LogInformation("Client cancelled request {Id}{Effect}", id.GetRawText(), known ? "" : ", which has ended");
+                    }
                 break;
             default:
                 _logger.LogDebug("Ignoring notification {Method}", req.Method);
@@ -191,7 +200,7 @@ public class McpServer
         }
     }
 
-    private async Task<JsonRpcResponse> DispatchAsync(JsonRpcRequest req)
+    private async Task<JsonRpcResponse> DispatchAsync(JsonRpcRequest req, CancellationToken ct = default)
     {
         try
         {
@@ -200,7 +209,7 @@ public class McpServer
                 "initialize"         => HandleInitialize(req),
                 "ping"               => new { },
                 "tools/list"         => HandleToolsList(),
-                "tools/call"         => await HandleToolCallAsync(req),
+                "tools/call"         => await HandleToolCallAsync(req, ct),
                 "resources/list"     => await HandleResourcesListAsync(),
                 "resources/read"     => await HandleResourceReadAsync(req),
                 "prompts/list"       => HandlePromptsList(),
@@ -227,18 +236,13 @@ public class McpServer
 
     private InitializeResult HandleInitialize(JsonRpcRequest req)
     {
-        var requested = req.Params is { } p &&
-                        p.ValueKind == JsonValueKind.Object &&
-                        p.TryGetProperty("protocolVersion", out var pv) &&
-                        pv.ValueKind == JsonValueKind.String
-            ? pv.GetString()
-            : null;
+        var requested = TextParam(req, "protocolVersion");
 
         var negotiated = McpProtocol.Negotiate(requested);
 
         _logger.LogInformation("Client initialized. Protocol requested: {Requested}, negotiated: {Negotiated}",
             requested ?? "(none)", negotiated);
-        DrawCommandPanel();
+        lock (_commandHistory) DrawCommandPanel();
         return new InitializeResult
         {
             ProtocolVersion = negotiated,
@@ -258,16 +262,19 @@ public class McpServer
         return new ListToolsResult { Tools = _tools.GetTools().ToList() };
     }
 
-    private async Task<CallToolResult> HandleToolCallAsync(JsonRpcRequest req)
+    private async Task<CallToolResult> HandleToolCallAsync(JsonRpcRequest req, CancellationToken ct)
     {
         var callReq = DeserializeParams<CallToolRequest>(req);
         if (string.IsNullOrEmpty(callReq.Name))
             throw new McpException(-32602, "tools/call requires 'name' parameter.");
 
-        if (_commandHistory.Count >= 10) _commandHistory.Dequeue();
-        _commandHistory.Enqueue($"{DateTime.Now:HH:mm:ss}  {callReq.Name}");
-        DrawCommandPanel();
-        return await _tools.CallToolAsync(callReq.Name, callReq.Arguments);
+        lock (_commandHistory)
+        {
+            if (_commandHistory.Count >= 10) _commandHistory.Dequeue();
+            _commandHistory.Enqueue($"{DateTime.Now:HH:mm:ss}  {callReq.Name}");
+            DrawCommandPanel();
+        }
+        return await _tools.CallToolAsync(callReq.Name, callReq.Arguments, ct);
     }
 
     private async Task<ListResourcesResult> HandleResourcesListAsync() =>
@@ -292,6 +299,10 @@ public class McpServer
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private static string? TextParam(JsonRpcRequest req, string name) =>
+        req.Params is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static T DeserializeParams<T>(JsonRpcRequest req) where T : new()
     {

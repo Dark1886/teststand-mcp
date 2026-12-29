@@ -15,8 +15,15 @@ internal static class StubServer
     public static async Task RunAsync(string catalogPath, bool gateway)
     {
         var catalog = JsonSerializer.Deserialize<List<McpTool>>(await File.ReadAllTextAsync(catalogPath))!;
-        var front = new ToolGateway(catalog, (_, _) => Task.FromResult(new CallToolResult { Content = { new ToolContent { Text = "{\"success\":true}" } } }),
-            new GatewayOptions { Full = !gateway });
+        // As on the real server, a file can be read once a call has opened or created it.
+        var open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var front = new ToolGateway(catalog, (name, arguments, _) =>
+        {
+            if (name is "open_sequence_file" or "create_sequence_file" or "import_sequence_file")
+                foreach (var argument in arguments!.Value.EnumerateObject())
+                    if (argument.Name is "file_path" or "dest_file_path") open.Add(argument.Value.ToString().Replace('/', '\\'));
+            return Task.FromResult(new CallToolResult { Content = { new ToolContent { Text = "{\"success\":true}" } } });
+        }, open.Contains, new GatewayOptions { Full = !gateway });
         var tools = JsonSerializer.SerializeToNode(front.GetTools())!;
         using var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };

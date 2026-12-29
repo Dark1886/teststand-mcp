@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 
@@ -189,6 +190,30 @@ public class T25_ExecutionControlTests : TestBase
         var activeAfter = await Ts.GetActiveExecutionsAsync();
         Assert.That(activeAfter.Any(e => e.ExecutionId == info.ExecutionId), Is.False,
             "Terminated execution must no longer be active");
+    }
+
+    [Test]
+    public async Task RunSequence_Cancelled_TerminatesTheExecution_AndRunsItsCleanup()
+    {
+        var probe = "MCP_T25_C_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        await Ts.SetStationGlobalAsync(probe, 0);
+        await Ts.CreateSequenceFileAsync(TempSeqFile);
+        await Ts.InsertStepAsync(TempSeqFile, "MainSequence", "Main", "NI_Wait", "W");
+        await Ts.SetWaitTimeAsync(TempSeqFile, "MainSequence", "Main", "W", "60");
+        await Ts.InsertStepAsync(TempSeqFile, "MainSequence", "Cleanup", "Statement", "SwitchOff");
+        await Ts.SetStepExpressionAsync(TempSeqFile, "MainSequence", "Cleanup", "SwitchOff", $"StationGlobals.{probe} = 1");
+        await Ts.SaveSequenceFileAsync(TempSeqFile);
+
+        try
+        {
+            using var cancelling = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var result = await Ts.RunSequenceAsync(TempSeqFile, "MainSequence", null, 50, cancelling.Token);
+
+            Assert.That(result.Status, Is.EqualTo("Stopped"));
+            Assert.That(result.ElapsedSeconds, Is.LessThan(40), "the wait of 60 s must not run to its end");
+            Assert.That(await ReadProbeAsync(probe), Is.EqualTo(1), "Cleanup steps switch the hardware off");
+        }
+        finally { await Ts.DeleteStationGlobalAsync(probe); }
     }
 
     // ── A running execution does not block other engine calls ───────────────────

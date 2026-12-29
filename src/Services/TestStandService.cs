@@ -99,6 +99,8 @@ public interface ITestStandService : IDisposable
     // Sequence Files
     /// <summary>Opens the sequence file at the given path and returns its metadata.</summary>
     Task<SequenceFileInfo> OpenSequenceFileAsync(string filePath);
+    /// <summary>Whether this server holds the sequence file open, under this path or the engine's name for it.</summary>
+    bool IsSequenceFileOpen(string filePath);
     /// <summary>Closes and releases the sequence file at the given path.</summary>
     Task CloseSequenceFileAsync(string filePath);
     /// <summary>Returns the list of all currently loaded sequence files.</summary>
@@ -223,16 +225,16 @@ public interface ITestStandService : IDisposable
     Task<ExecutionInfo> StartExecutionAsync(string sequenceFilePath, string entryPoint,
         Dictionary<string, object>? parameters = null);
     /// <summary>Waits for the specified execution to complete within the given timeout and returns the result.</summary>
-    Task<ExecutionResult> WaitForExecutionAsync(string executionId, int timeoutSeconds = 300);
+    Task<ExecutionResult> WaitForExecutionAsync(string executionId, int timeoutSeconds = 300, CancellationToken ct = default);
     /// <summary>Returns the current status of the specified execution.</summary>
     Task<ExecutionInfo> GetExecutionStatusAsync(string executionId);
     /// <summary>Returns all currently active executions.</summary>
     Task<List<ExecutionInfo>> GetActiveExecutionsAsync();
     /// <summary>Terminates the specified execution.</summary>
     Task TerminateExecutionAsync(string executionId);
-    /// <summary>Runs a sequence synchronously and returns the result.</summary>
+    /// <summary>Runs a sequence synchronously and returns the result. Cancelling terminates the execution.</summary>
     Task<ExecutionResult> RunSequenceAsync(string sequenceFilePath, string sequenceName,
-        Dictionary<string, object>? parameters = null, int timeoutSeconds = 300);
+        Dictionary<string, object>? parameters = null, int timeoutSeconds = 300, CancellationToken ct = default);
 
     // Variables & Properties
     /// <summary>Gets the value of a TestStand property identified by a lookup string.</summary>
@@ -1789,6 +1791,11 @@ public sealed class TestStandService : ITestStandService
     }
 
     /// <inheritdoc/>
+    public bool IsSequenceFileOpen(string filePath) =>
+        _engine != null && (_loadedSequenceFiles.ContainsKey(filePath)
+            || _loadedSequenceFiles.Values.Any(sf => string.Equals(TryGetString(() => sf.Path), filePath, StringComparison.OrdinalIgnoreCase)));
+
+    /// <inheritdoc/>
     public async Task CloseSequenceFileAsync(string filePath)
     {
         EnsureConnected();
@@ -2522,7 +2529,7 @@ public sealed class TestStandService : ITestStandService
 
     /// <inheritdoc/>
     public async Task<ExecutionResult> WaitForExecutionAsync(string executionId,
-        int timeoutSeconds = 300)
+        int timeoutSeconds = 300, CancellationToken ct = default)
     {
         EnsureConnected();
         return await Task.Run(async () =>
@@ -2532,7 +2539,7 @@ public sealed class TestStandService : ITestStandService
                 var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
                 dynamic? exec = FindExecution(executionId);
 
-                while (exec != null && DateTime.UtcNow < deadline)
+                while (exec != null && DateTime.UtcNow < deadline && !ct.IsCancellationRequested)
                 {
                     // ExecRunState: 1=Running, 2=Paused, 3=Stopped
                     // exec is guaranteed non-null by the enclosing `while (exec != null ...)`.
@@ -2619,11 +2626,25 @@ public sealed class TestStandService : ITestStandService
     /// <inheritdoc/>
     public async Task<ExecutionResult> RunSequenceAsync(string sequenceFilePath,
         string sequenceName, Dictionary<string, object>? parameters = null,
-        int timeoutSeconds = 300)
+        int timeoutSeconds = 300, CancellationToken ct = default)
     {
         var execInfo = await StartExecutionAsync(sequenceFilePath, sequenceName, parameters);
-        return await WaitForExecutionAsync(execInfo.ExecutionId, timeoutSeconds);
+        var result = await WaitForExecutionAsync(execInfo.ExecutionId, timeoutSeconds, ct);
+        if (!ct.IsCancellationRequested) return result;
+
+        // Terminate, not Abort: the Cleanup steps switch the hardware off. They get time to do so before the
+        // next call reaches the engine.
+        _logger.LogInformation("The client cancelled execution {Id}: terminating it.", execInfo.ExecutionId);
+        dynamic? exec = FindExecution(execInfo.ExecutionId);
+        if (exec == null || GetExecutionRunState((object)exec) == 3) return result;
+        exec.Terminate();
+        result = await WaitForExecutionAsync(execInfo.ExecutionId, CleanupSeconds);
+        if (GetExecutionRunState((object)exec) != 3)
+            _logger.LogWarning("Execution {Id} still runs {Seconds} s after it was terminated.", execInfo.ExecutionId, CleanupSeconds);
+        return result;
     }
+
+    private const int CleanupSeconds = 30;
 
     // ── Variables & Properties ────────────────────────────────────────────────
 

@@ -21,7 +21,7 @@ namespace TestStandMCP.UnitTests;
 [Timeout(20_000)]
 public class McpServerLoopTests
 {
-    private readonly SemaphoreSlim _started = new(0), _finish = new(0);
+    private SemaphoreSlim _started = null!, _finish = null!, _stopped = null!;
     private readonly List<string> _ran = new();
     private int _running;
     private StreamWriter _toServer = null!;
@@ -32,16 +32,18 @@ public class McpServerLoopTests
     public void Start()
     {
         _ran.Clear();
+        (_started, _finish, _stopped) = (new(0), new(0), new(0)); // one fixture runs every test
         var tool = new McpTool { Name = "slow", InputSchema = SchemaBuilder.Build(s => s.AddOptional("n", "integer", "n")) };
-        var gateway = new ToolGateway(new[] { tool }, async (_, arguments) =>
+        var gateway = new ToolGateway(new[] { tool }, async (_, arguments, ct) =>
         {
             Assert.That(Interlocked.Increment(ref _running), Is.EqualTo(1), "engine calls must not overlap");
             _ran.Add(arguments!.Value.GetProperty("n").GetRawText());
             _started.Release();
-            await _finish.WaitAsync();
+            try { await _finish.WaitAsync(ct); }
+            catch (OperationCanceledException) { _stopped.Release(); }
             Interlocked.Decrement(ref _running);
             return new CallToolResult();
-        }, new GatewayOptions { EverydayTools = new[] { "slow" }, ExcludedTools = Array.Empty<string>() });
+        }, _ => false, new GatewayOptions { EverydayTools = new[] { "slow" }, ExcludedTools = Array.Empty<string>() });
 
         var service = new TestStandService(NullLogger<TestStandService>.Instance);
         var server = new McpServer(gateway, new TestStandResourceProvider(service, NullLogger<TestStandResourceProvider>.Instance),
@@ -80,29 +82,50 @@ public class McpServerLoopTests
     }
 
     [Test]
-    public async Task CallsRunOneAtATime_InOrder_AndAllBeforeTheServerEnds()
+    public async Task AToolSearch_IsAnswered_WhileACallRuns()
     {
-        for (int id = 1; id <= 4; id++) Call(id);
-        _toServer.Dispose(); // the host closes stdin
-        _finish.Release(4);
-        await _serving;
-        Assert.That(_ran, Is.EqualTo(new[] { "1", "2", "3", "4" }));
-        for (int id = 1; id <= 4; id++) Assert.That(await NextIdAsync(), Is.EqualTo(id));
+        Call(1);
+        await _started.WaitAsync();
+        Send(2, "tools/call", new { name = "find_tools", arguments = new { query = "slow" } });
+        Send(3, "tools/call", new { name = "describe_tool", arguments = new { name = "slow" } });
+        Assert.That((await NextIdAsync(), await NextIdAsync()), Is.EqualTo((2, 3)));
+        _finish.Release();
+        Assert.That(await NextIdAsync(), Is.EqualTo(1));
     }
 
     [Test]
-    public async Task ACancelledCall_ThatStillWaits_IsNeitherRunNorAnswered()
+    public async Task CallsRunOneAtATime_InOrder()
+    {
+        for (int id = 1; id <= 4; id++) Call(id);
+        _finish.Release(4);
+        for (int id = 1; id <= 4; id++) Assert.That(await NextIdAsync(), Is.EqualTo(id));
+        Assert.That(_ran, Is.EqualTo(new[] { "1", "2", "3", "4" }));
+    }
+
+    [Test]
+    public async Task WhenTheHostHasGone_TheRunningCallIsCancelled_AndNoOtherStarts()
+    {
+        for (int id = 1; id <= 3; id++) Call(id);
+        await _started.WaitAsync();
+        _toServer.Dispose(); // the host closes stdin
+        await _serving;
+        Assert.That(_stopped.CurrentCount, Is.EqualTo(1));
+        Assert.That(_ran, Is.EqualTo(new[] { "1" }));
+        Assert.That(await _fromServer.ReadLineAsync(), Is.Null);
+    }
+
+    [Test]
+    public async Task ACancelledCall_IsNotAnswered_AndRunsNoFurther()
     {
         Call(1);
         await _started.WaitAsync();
         Call(2);
         Call(3);
         Send(null, "notifications/cancelled", new { requestId = 2 });
-        Send(null, "notifications/cancelled", new { requestId = 1 }); // runs already, so it ends normally
-        Send(9, "ping");                                               // read after both cancellations
-        Assert.That(await NextIdAsync(), Is.EqualTo(9));
-        _finish.Release(2);
-        Assert.That((await NextIdAsync(), await NextIdAsync()), Is.EqualTo((1, 3)));
+        Send(null, "notifications/cancelled", new { requestId = 1 }); // runs already
+        await _stopped.WaitAsync();
+        _finish.Release();
+        Assert.That(await NextIdAsync(), Is.EqualTo(3));
         Assert.That(_ran, Is.EqualTo(new[] { "1", "3" }));
     }
 

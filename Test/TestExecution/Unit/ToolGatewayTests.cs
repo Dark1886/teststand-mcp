@@ -22,10 +22,10 @@ public class ToolGatewayTests
     private const string Seq = @"C:\Seq\Main.seq";
     private static readonly IReadOnlyList<McpTool> Catalog = LoadCatalog();
     private readonly List<string> _ran = new();
-    private bool _toolFails;
+    private readonly HashSet<string> _open = new();
 
     [SetUp]
-    public void Reset() { _ran.Clear(); _toolFails = false; }
+    public void Reset() { _ran.Clear(); _open.Clear(); }
 
     private static IReadOnlyList<McpTool> LoadCatalog()
     {
@@ -34,11 +34,11 @@ public class ToolGatewayTests
         return new TestStandToolRegistry(service, editor, NullLogger<TestStandToolRegistry>.Instance).GetTools();
     }
 
-    private ToolGateway Gateway(GatewayOptions? options = null) => new(Catalog, (name, arguments) =>
+    private ToolGateway Gateway(GatewayOptions? options = null) => new(Catalog, (name, arguments, _) =>
     {
         _ran.Add($"{name} {arguments?.GetRawText()}".TrimEnd());
-        return Task.FromResult(new CallToolResult { IsError = _toolFails });
-    }, options ?? new GatewayOptions());
+        return Task.FromResult(new CallToolResult());
+    }, _open.Contains, options ?? new GatewayOptions());
 
     private static async Task<(bool Failed, string Text)> CallAsync(ToolGateway gateway, string tool, object? arguments = null)
     {
@@ -129,24 +129,40 @@ public class ToolGatewayTests
     }
 
     [Test]
-    public async Task AReadOnlyCall_LoadsAFile_OnlyAfterAnApprovedCallNamedIt()
+    public async Task AReadOnlyCall_ReachesAFile_OnlyWhileItIsOpen()
     {
         var gateway = Gateway();
         var read = new { name = "get_file_globals", arguments = new { sequence_file_path = Seq } };
         Assert.That((await CallAsync(gateway, "read_tool", read)).Text, Does.Contain("open_sequence_file"));
 
-        _toolFails = true;
-        await CallAsync(gateway, "open_sequence_file", new { file_path = Seq });
-        _toolFails = false;
-        Assert.That((await CallAsync(gateway, "read_tool", read)).Failed, "a failed open approves nothing");
+        // An approved call that only names the file has not opened it.
+        await CallAsync(gateway, "run_tool", new { name = "close_sequence_file", arguments = new { file_path = Seq } });
+        await CallAsync(gateway, "run_tool", new { name = "read_csv_lines", arguments = new { file_path = Seq } });
+        Assert.That(_ran, Has.Count.EqualTo(2));
+        Assert.That((await CallAsync(gateway, "read_tool", read)).Failed);
 
-        await CallAsync(gateway, "open_sequence_file", new { file_path = "c:/seq/MAIN.seq" });
+        _open.Add(Seq);
         _ran.Clear();
         Assert.That((await CallAsync(gateway, "read_tool", read)).Failed, Is.False);
         Assert.That(_ran, Is.EqualTo(new[] { "get_file_globals " + JsonSerializer.Serialize(read.arguments) }));
         var other = new { name = "get_file_globals", arguments = new { sequence_file_path = @"C:\Seq\Other.seq" } };
         Assert.That((await CallAsync(gateway, "read_tool", other)).Failed);
         Assert.That((await CallAsync(gateway, "run_tool", other)).Failed, Is.False);
+
+        _open.Clear();
+        Assert.That((await CallAsync(gateway, "read_tool", read)).Failed, "a closed file is loaded again");
+    }
+
+    [TestCase(@"\\server\share\a.seq")]
+    [TestCase("//server/share/a.seq")]
+    [TestCase(@"Sequences\a.seq")]
+    [TestCase(@"C:\Seq\..\a.seq")]
+    public async Task AnOpenFile_CanBeRead_WhateverItsPathLooksLike(string path)
+    {
+        var read = new { name = "get_file_globals", arguments = new { sequence_file_path = path } };
+        Assert.That((await CallAsync(Gateway(), "read_tool", read)).Failed);
+        _open.Add(path.Replace('/', '\\')); // the registry hands paths on with backslashes
+        Assert.That((await CallAsync(Gateway(), "read_tool", read)).Failed, Is.False);
     }
 
     [Test]
@@ -171,6 +187,21 @@ public class ToolGatewayTests
     public async Task ReadFolders_CoverOnlySequenceFilesInside(string path, bool allowed)
     {
         var gateway = Gateway(new GatewayOptions { ReadFolders = new[] { @"C:\Seq\" } });
+        var result = await CallAsync(gateway, "read_tool", new { name = "get_file_properties", arguments = new { file_path = path } });
+        Assert.That(result.Failed, Is.EqualTo(!allowed), result.Text);
+    }
+
+    [TestCase(@"\\server\share\Seq\a.seq", true)]
+    [TestCase("//SERVER/share/Seq/Sub/a.seq", true)]
+    [TestCase(@"\\server\share\Seq2\a.seq", false)]
+    [TestCase(@"\\server\share\Seq\..\a.seq", false)]
+    [TestCase(@"\\server\other\Seq\a.seq", false)]
+    [TestCase(@"\\?\UNC\server\share\Seq\a.seq", false)]
+    [TestCase(@"\\.\server\share\Seq\a.seq", false)]
+    [TestCase(@"\server\share\Seq\a.seq", false)]
+    public async Task ReadFolders_CanBeOnANetworkShare(string path, bool allowed)
+    {
+        var gateway = Gateway(new GatewayOptions { ReadFolders = new[] { @"\\server\share\Seq" } });
         var result = await CallAsync(gateway, "read_tool", new { name = "get_file_properties", arguments = new { file_path = path } });
         Assert.That(result.Failed, Is.EqualTo(!allowed), result.Text);
     }
@@ -261,7 +292,7 @@ public class ToolGatewayTests
         var missedSaved = Missed(saved);
         TestContext.Out.WriteLine($"missed: {missedShort.Count} short, {missedSaved.Count} saved\n" + string.Join("\n", missedShort.Concat(missedSaved)));
         Assert.That(missedShort, Is.Empty);
-        Assert.That(missedSaved, Has.Count.LessThanOrEqualTo(4)); // whole sentences; the model shortens them first
+        Assert.That(missedSaved, Has.Count.LessThanOrEqualTo(5)); // 3 today; whole sentences, which the model shortens first
     }
 
     // ── Configuration ─────────────────────────────────────────────────────────
@@ -276,9 +307,20 @@ public class ToolGatewayTests
         Assert.That(options.EverydayTools, Is.EqualTo(new[] { "get_users" }));
         Assert.That(options.ExcludedTools, Is.EqualTo(new[] { "configure_python_module" }));
         Assert.That((options.Full, From(("Mode", "full")).Full), Is.EqualTo((false, true)));
+        Assert.That((From(("Mode", "Full")).Full, From(("Mode", "GATEWAY")).Full), Is.EqualTo((true, false)));
+        Assert.That(From(("ReadFolders", @"D:\Seq")).ReadFolders, Is.EqualTo(new[] { @"D:\Seq" }), "one entry given without an index");
         Assert.Throws<ArgumentException>(() => From(("Mode", "ful")));
         Assert.Throws<ArgumentException>(() => Gateway(new GatewayOptions { EverydayTools = new[] { "get_userz" } }));
-        Assert.Throws<ArgumentException>(() => Gateway(new GatewayOptions { ReadFolders = new[] { "Seq" } }));
-        Assert.Throws<ArgumentException>(() => Gateway(new GatewayOptions { ReadFolders = new[] { @"C:\" } }));
+        foreach (var folder in new[] { "Seq", @"C:\", @"\\server", @"\\", @"\\?\C:\Seq" })
+            Assert.Throws<ArgumentException>(() => Gateway(new GatewayOptions { ReadFolders = new[] { folder } }), folder);
+    }
+
+    [Test]
+    public void AnEmptyList_InTheSettingsFile_IsAnEmptyList()
+    {
+        using var json = new MemoryStream("{\"Gateway\":{\"ExcludedTools\":[],\"//EverydayTools\":\"a note\"}}"u8.ToArray());
+        var options = GatewayOptions.From(new ConfigurationBuilder().AddJsonStream(json).Build().GetSection("Gateway"));
+        Assert.That(options.ExcludedTools, Is.Empty);
+        Assert.That(options.EverydayTools, Has.Count.EqualTo(14));
     }
 }

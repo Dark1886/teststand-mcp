@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using TestStandMCP.Models;
@@ -28,19 +29,23 @@ public sealed class GatewayOptions
     /// <summary>Tools that are neither listed, found nor run. TestStand 2017 has no Python adapter.</summary>
     public IReadOnlyList<string> ExcludedTools { get; init; } = new[] { "configure_python_module" };
 
-    /// <summary>Folders whose .seq files a read-only call may load without an earlier approved call.</summary>
+    /// <summary>Folders whose .seq files a read-only call may load although they are not open.</summary>
     public IReadOnlyList<string> ReadFolders { get; init; } = Array.Empty<string>();
 
     /// <summary>Reads the section; a list that is not configured keeps its default.</summary>
     public static GatewayOptions From(IConfiguration section)
     {
         var defaults = new GatewayOptions();
-        IReadOnlyList<string> List(string key, IReadOnlyList<string> otherwise) =>
-            section.GetSection(key).GetChildren().Select(c => c.Value ?? "").Where(v => v != "").ToList() is { Count: > 0 } given
-                ? given : otherwise;
-        var mode = section["Mode"];
+        IReadOnlyList<string> List(string key, IReadOnlyList<string> otherwise)
+        {
+            // An empty array has neither a value nor children; only the key itself shows that it was given.
+            if (!section.GetChildren().Any(c => c.Key.Equals(key, StringComparison.OrdinalIgnoreCase))) return otherwise;
+            return section[key] is { Length: > 0 } single ? new[] { single }
+                : section.GetSection(key).GetChildren().Select(c => c.Value ?? "").Where(v => v != "").ToList();
+        }
+        var mode = section["Mode"]?.ToLowerInvariant();
         if (!string.IsNullOrEmpty(mode) && mode is not ("gateway" or "full"))
-            throw new ArgumentException($"Gateway:Mode is '{mode}'; it must be 'gateway' or 'full'.");
+            throw new ArgumentException($"Gateway:Mode is '{section["Mode"]}'; it must be 'gateway' or 'full'.");
         return new GatewayOptions
         {
             Full          = mode == "full",
@@ -62,21 +67,26 @@ public sealed class ToolGateway
 
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    private readonly Func<string, JsonElement?, Task<CallToolResult>> _call;
+    private readonly Func<string, JsonElement?, CancellationToken, Task<CallToolResult>> _call;
+    private readonly Func<string, bool> _isOpen;
     private readonly GatewayOptions _options;
     private readonly Dictionary<string, McpTool> _tools;
     private readonly HashSet<string> _everyday;
     private readonly HashSet<string> _readOnly;
     private readonly Dictionary<string, string[]> _pathArguments;
-    private readonly HashSet<string> _approvedFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly IReadOnlyList<string> _readFolders;
     private readonly ToolSearch _search;
     private readonly IReadOnlyList<McpTool> _listed;
 
-    /// <summary>Creates the gateway over a tool catalog and the function that runs one of its tools.</summary>
-    public ToolGateway(IReadOnlyList<McpTool> catalog, Func<string, JsonElement?, Task<CallToolResult>> call, GatewayOptions options)
+    /// <summary>
+    /// Creates the gateway over a tool catalog, the function that runs one of its tools, and the one that tells
+    /// whether a sequence file is open: reading an open file loads nothing, so it needs no permission.
+    /// </summary>
+    public ToolGateway(IReadOnlyList<McpTool> catalog, Func<string, JsonElement?, CancellationToken, Task<CallToolResult>> call,
+        Func<string, bool> isOpen, GatewayOptions options)
     {
         _call    = call;
+        _isOpen  = isOpen;
         _options = options;
 
         using var stream = typeof(ToolGateway).Assembly.GetManifestResourceStream("tool-classes.json")!;
@@ -88,7 +98,7 @@ public sealed class ToolGateway
         foreach (var name in options.EverydayTools.Concat(options.ExcludedTools))
             if (!names.Contains(name)) throw new ArgumentException($"The Gateway configuration names '{name}', which is no tool of this server.");
         _readFolders = options.ReadFolders.Select(f => NormalPath(f)?.TrimEnd('\\') + "\\" is { Length: > 3 } folder
-            ? folder : throw new ArgumentException($"Gateway:ReadFolders: '{f}' is not a full path of a folder on a local drive.")).ToList();
+            ? folder : throw new ArgumentException($"Gateway:ReadFolders: '{f}' is not a full path of a folder, such as C:\\Seq or \\\\server\\share\\Seq.")).ToList();
 
         _tools    = catalog.Where(t => !options.ExcludedTools.Contains(t.Name)).ToDictionary(t => t.Name);
         _everyday = options.EverydayTools.Where(_tools.ContainsKey).ToHashSet();
@@ -103,19 +113,22 @@ public sealed class ToolGateway
     /// <summary>The tools for <c>tools/list</c>. The list never changes while the server runs.</summary>
     public IReadOnlyList<McpTool> GetTools() => _listed;
 
+    /// <summary>Whether the gateway answers this tool itself, so that it need not wait for a call that uses the engine.</summary>
+    public bool NeedsNoEngine(string? name) => !_options.Full && name is "find_tools" or "describe_tool";
+
     /// <summary>Runs a <c>tools/call</c>.</summary>
-    public Task<CallToolResult> CallToolAsync(string name, JsonElement? arguments)
+    public Task<CallToolResult> CallToolAsync(string name, JsonElement? arguments, CancellationToken ct = default)
     {
-        if (_options.Full) return _call(name, arguments);
+        if (_options.Full) return _call(name, arguments, ct);
         switch (name)
         {
             case "find_tools":    return Task.FromResult(Find(Text(arguments, "query")));
             case "describe_tool": return Task.FromResult(Describe(Text(arguments, "name")));
-            case "read_tool":     return CallHiddenAsync(arguments, readOnly: true);
-            case "run_tool":      return CallHiddenAsync(arguments, readOnly: false);
+            case "read_tool":     return CallHiddenAsync(arguments, readOnly: true, ct);
+            case "run_tool":      return CallHiddenAsync(arguments, readOnly: false, ct);
         }
         return _everyday.Contains(name)
-            ? CallCheckedAsync(_tools[name], arguments, readOnly: _readOnly.Contains(name))
+            ? CallCheckedAsync(_tools[name], arguments, readOnly: _readOnly.Contains(name), ct)
             : Task.FromResult(_tools.ContainsKey(name)
                 ? Error($"{name} is not listed. Call it through {Caller(name)}.")
                 : Unknown(name));
@@ -179,7 +192,7 @@ public sealed class ToolGateway
         });
     }
 
-    private Task<CallToolResult> CallHiddenAsync(JsonElement? request, bool readOnly)
+    private Task<CallToolResult> CallHiddenAsync(JsonElement? request, bool readOnly, CancellationToken ct)
     {
         var name = Text(request, "name");
         if (name == null || !_tools.TryGetValue(name, out var tool)) return Task.FromResult(Unknown(name));
@@ -193,12 +206,12 @@ public sealed class ToolGateway
             try { arguments = JsonDocument.Parse(text.GetString()!).RootElement; }
             catch (JsonException) { return Task.FromResult(Error("'arguments' must be a JSON object.")); }
         }
-        return CallCheckedAsync(tool, arguments, readOnly);
+        return CallCheckedAsync(tool, arguments, readOnly, ct);
     }
 
     // ── Running a tool ────────────────────────────────────────────────────────
 
-    private async Task<CallToolResult> CallCheckedAsync(McpTool tool, JsonElement? arguments, bool readOnly)
+    private async Task<CallToolResult> CallCheckedAsync(McpTool tool, JsonElement? arguments, bool readOnly, CancellationToken ct)
     {
         if (arguments is { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }) arguments = null;
         if (arguments is { ValueKind: not JsonValueKind.Object }) return Error("'arguments' must be a JSON object.");
@@ -206,45 +219,40 @@ public sealed class ToolGateway
         if (ToolArguments.Problem(tool, given) is { } problem)
             return Error($"{problem}\nSchema: {tool.InputSchema.GetRawText()}");
 
-        var files = Files(tool, arguments).ToList();
-        if (readOnly && files.FirstOrDefault(f => !MayRead(f)) is { } refused)
-            return Error($"'{refused}' is not open yet, and loading a sequence file can run its SequenceFileLoad callback. " +
-                "Open it with open_sequence_file first, or call this tool through run_tool.");
+        if (readOnly && Files(tool, arguments).FirstOrDefault(f => !MayRead(f)) is { } refused)
+            return Error($"'{refused}' is not open, and loading a sequence file can run its SequenceFileLoad callback. " +
+                "Open it with open_sequence_file first and then use the same path, or call this tool through run_tool.");
 
-        var result = await _call(tool.Name, arguments);
-        if (!readOnly && !result.IsError)
-            foreach (var file in files)
-                if (NormalPath(file) is { } path) _approvedFiles.Add(path);
-        return result;
+        return await _call(tool.Name, arguments, ct);
     }
 
-    /// <summary>The sequence files a call names: the declared path arguments, or those with a usual name.</summary>
+    /// <summary>The sequence files a read-only call names.</summary>
     private IEnumerable<string> Files(McpTool tool, JsonElement? arguments)
     {
-        if (arguments is not { } given) yield break;
-        var names = _pathArguments.TryGetValue(tool.Name, out var declared) ? declared
-            : _readOnly.Contains(tool.Name) ? Array.Empty<string>()
-            : ToolArguments.SequenceFiles;
+        if (arguments is not { } given || !_pathArguments.TryGetValue(tool.Name, out var names)) yield break;
         foreach (var name in names)
             if (given.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null)
                 yield return value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
     }
 
     private bool MayRead(string file) =>
-        file == "" || NormalPath(file) is { } path && (_approvedFiles.Contains(path)
-            || path.EndsWith(".seq", StringComparison.OrdinalIgnoreCase)
-               && _readFolders.Any(f => path.StartsWith(f, StringComparison.OrdinalIgnoreCase)));
+        file == "" || _isOpen(file.Replace('/', '\\'))
+        || NormalPath(file) is { } path && path.EndsWith(".seq", StringComparison.OrdinalIgnoreCase)
+           && _readFolders.Any(f => path.StartsWith(f, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// A full path on a drive with backslashes, or null for anything that could name another file than it
-    /// seems to: a relative or network path, "..", a stream, a wildcard. Text only, so it never touches the disk.
+    /// A full path on a drive or a network share, with backslashes, or null for anything that could name another
+    /// file than it seems to: a relative or device path, "..", a stream, a wildcard. Text only, so it never
+    /// touches the disk.
     /// </summary>
     internal static string? NormalPath(string path)
     {
         path = path.Replace('/', '\\');
-        if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\') return null;
-        var segments = path[3..].TrimEnd('\\').Split('\\');
+        var onShare = path.StartsWith(@"\\", StringComparison.Ordinal);
+        if (!onShare && (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\')) return null;
+        var segments = path[(onShare ? 2 : 3)..].TrimEnd('\\').Split('\\');
         if (segments.Any(s => s.Any(c => c < ' ' || "<>:\"|?*".Contains(c)) || s != s.TrimEnd(' ', '.'))) return null;
+        if (onShare && (segments.Length < 2 || segments.Contains(""))) return null; // it needs a server and a share
         return path;
     }
 

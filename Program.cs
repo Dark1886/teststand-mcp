@@ -70,6 +70,7 @@ internal class Program
         }
 
         var showConsole = ShowConsole(LoadConfiguration(args));
+        var hostError = Console.Error; // the stream the host reads, also after the window below has its own
 
         // When launched as an MCP subprocess stdin is redirected — allocate a visible
         // console window so Console.Error output (banner + command panel) is visible.
@@ -133,7 +134,14 @@ internal class Program
             cts.Cancel();
         };
 
-        var server = sp.GetRequiredService<McpServer>();
+        McpServer server;
+        try { server = sp.GetRequiredService<McpServer>(); }
+        catch (ArgumentException ex)
+        {
+            hostError.WriteLine($"The server cannot start: {ex.Message}");
+            hostError.Flush();
+            return Terminate(1);
+        }
 
         int exitCode;
         try
@@ -211,7 +219,8 @@ internal class Program
         services.AddSingleton<IConfiguration>(config);
         AddToolCatalog(services);
         services.AddSingleton(p => new ToolGateway(p.GetRequiredService<TestStandToolRegistry>().GetTools(),
-            p.GetRequiredService<TestStandToolRegistry>().CallToolAsync, GatewayOptions.From(config.GetSection("Gateway"))));
+            p.GetRequiredService<TestStandToolRegistry>().CallToolAsync, p.GetRequiredService<ITestStandService>().IsSequenceFileOpen,
+            GatewayOptions.From(config.GetSection("Gateway"))));
         services.AddSingleton<TestStandResourceProvider>();
         services.AddSingleton<TestStandPromptProvider>();
         services.AddSingleton(p => new McpServer(p.GetRequiredService<ToolGateway>(),
