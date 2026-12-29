@@ -56,19 +56,18 @@ How the write tools behave, where the tool descriptions leave room for a wrong g
 
 ## Configuring step modules
 
-`configure_labview_module`, `configure_dll_module`, `configure_dotnet_module`, `configure_python_module` and `configure_sequence_call_module` each set the target and then run the engine's "Load Prototype", so the step's parameter interface is populated in one call and returned in the result's `parameters`.
+`configure_labview_module`, `configure_dll_module`, `configure_dotnet_module` and `configure_sequence_call_module` each set the target and then run the engine's "Load Prototype", so the step's parameter interface is populated in one call and returned in the result's `parameters`.
 
 - Pass `load_prototype:false` to skip the load while the target is not reachable yet. An unresolvable target (an unlinked SequenceCall placeholder, a missing or not-yet-loaded file) skips silently, so the target must be loaded or on the search path for the interface to appear. For a `.lvlibp` VI the load is skipped by design; see [rebuild.md](rebuild.md#lvlibp-panes-cloned-never-loaded).
 - `set_sequence_call_target` and `insert_steps_bulk` also load the SequenceCall prototype. `set_module_parameter` loads it when the named argument is missing.
 - For a SequenceCall the load keeps `UseDef` and the argument expression consistent: an unbound argument has `UseDef=True`, a bound one `False`. An argument keeps its state in subproperties (`UseDef`, `Expr`, `ParamType`, `ParamRepresentation`, `Flags`). `UseDef` is independent of `Expr`: the editor keeps a remembered expression while still using the default. A load renames entries after the callee's CURRENT parameters, and argument order is compared positionally.
 - `configure_sequence_call_module` also writes the retained stored file path (default: the current file's own name) after the load. Pass `stored_file_path` to reproduce a stale path, since real files carry paths from before a rename.
-- `configure_python_module` sets everything in one call: `class_name`, `class_instance_location`, `operation_type` and `operation_scope`, `python_version`, `virtual_env_path`, `use_adapter_interpreter_settings` and the whole `parameters[]` list (`{name, type, value}`). The analyzer's "Python version cannot be empty" error is about the station's Python adapter configuration, not about this step property.
 - `configure_labview_module` switches the step's adapter, so it refuses a utility step that has no adapter (such as `NI_LV_RunVIAsynchronously`). Use `set_step_property` there.
 - An Action step that calls a subsequence: set the adapter to `Sequence` (with `change_step_adapter`, or `adapter='Sequence'` on `insert_step` or `insert_steps_bulk`), then call `configure_sequence_call_module`. It works on any Sequence-adapter step, and the step keeps its Action type.
 
 ## Binding parameters
 
-`get_module_parameters` reads a step's interface: LabVIEW `ViCall.Parms` as label to binding, SequenceCall `ActualArgs`, Python arguments and .NET call parameters. `set_module_parameter` (bulk form `set_module_parameters`) writes a binding:
+`get_module_parameters` reads a step's interface: LabVIEW `ViCall.Parms` as label to binding, SequenceCall `ActualArgs` and .NET call parameters. `set_module_parameter` (bulk form `set_module_parameters`) writes a binding:
 
 - LabVIEW: binds a connector-pane parameter by label (`'error out.status'` descends into clusters). It writes `ArgVal` and always clears `UseDefaultValues`; see [rebuild.md](rebuild.md#lvlibp-panes-cloned-never-loaded) for why that matters in a 1:1 rebuild.
 - SequenceCall: binds `ActualArgs.<name>.Expr` and clears that argument's `UseDef`.

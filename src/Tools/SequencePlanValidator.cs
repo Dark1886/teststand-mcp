@@ -18,6 +18,8 @@ public class PlanStepInput
     public string Name { get; set; } = "";
     /// <summary>Step type.</summary>
     public string StepType { get; set; } = "";
+    /// <summary>Adapter of the step, if the plan names one.</summary>
+    public string? Adapter { get; set; }
     /// <summary>Step expression / flow condition, if any.</summary>
     public string? Expression { get; set; }
     /// <summary>Target sequence for a SequenceCall step, if linked.</summary>
@@ -109,6 +111,10 @@ public static class SequencePlanValidator
     private static readonly HashSet<string> Forbidden = new(StringComparer.OrdinalIgnoreCase)
         { "Goto", "Label" };
 
+    // This server targets TestStand 2017. These loops, like the Python adapter, came with 2019.
+    private static readonly HashSet<string> NewerThan2017 = new(StringComparer.OrdinalIgnoreCase)
+        { "NI_Flow_SweepLoop", "NI_Flow_StreamLoop" };
+
     // All non-flow types that are otherwise recognised (for the "unknown type" check).
     private static bool IsFlowType(string t) =>
         t.StartsWith("NI_Flow_", StringComparison.OrdinalIgnoreCase);
@@ -185,6 +191,11 @@ public static class SequencePlanValidator
                 // outside the builtin whitelist, so it must not block the build.
                 Warn("W_UNKNOWN_TYPE", $"Step type '{type}' is not in the builtin whitelist — " +
                     "verify it is an installed step type (insert will fail otherwise).", i, label);
+
+            if (NewerThan2017.Contains(type))
+                Err("E_NOT_IN_2017", $"TestStand 2017 has no step type '{type}'. Use NI_Flow_For or NI_Flow_ForEach.", i, label);
+            if ((s.Adapter ?? "").StartsWith("Python", StringComparison.OrdinalIgnoreCase))
+                Err("E_NOT_IN_2017", "TestStand 2017 has no Python adapter.", i, label);
 
             // Category stats
             if (IsFlowType(type)) r.Stats.FlowSteps++;

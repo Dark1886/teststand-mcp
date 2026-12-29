@@ -20,8 +20,6 @@ NI_Flow_While       while loop
 NI_Flow_DoWhile     do-while loop
 NI_Flow_For         for loop
 NI_Flow_ForEach     for-each loop
-NI_Flow_SweepLoop   iterates over a parameter range
-NI_Flow_StreamLoop  iterates while a data source streams
 NI_Flow_End         end of the loop
 ```
 
@@ -77,7 +75,7 @@ Each `NI_Flow_Case` opens its OWN block and needs its OWN `NI_Flow_End`. This is
 
 ## Step types (`get_step_types` lists what is installed)
 
-- Flow control: `NI_Flow_If`, `NI_Flow_ElseIf`, `NI_Flow_Else`, `NI_Flow_End`, `NI_Flow_While`, `NI_Flow_DoWhile`, `NI_Flow_For`, `NI_Flow_ForEach`, `NI_Flow_SweepLoop`, `NI_Flow_StreamLoop`, `NI_Flow_Select`, `NI_Flow_Case`, `NI_Flow_Break`, `NI_Flow_Continue`
+- Flow control: `NI_Flow_If`, `NI_Flow_ElseIf`, `NI_Flow_Else`, `NI_Flow_End`, `NI_Flow_While`, `NI_Flow_DoWhile`, `NI_Flow_For`, `NI_Flow_ForEach`, `NI_Flow_Select`, `NI_Flow_Case`, `NI_Flow_Break`, `NI_Flow_Continue`
 - Test steps: `NumericLimitTest`, `StringValueTest`, `PassFailTest`, `NI_MultipleNumericLimitTest`
 - Actions: `Statement`, `Action`, `MessagePopup`, `CallExecutable`, `SequenceCall`
 - Legacy, avoid: `Goto`, `Label`
@@ -87,4 +85,4 @@ Each `NI_Flow_Case` opens its OWN block and needs its OWN `NI_Flow_End`. This is
 The mandate above is about structure; this is about filling a step in.
 
 - Fully covered by tools: `If`/`ElseIf`/`Else`/`End`; `While`/`DoWhile` (the condition goes to `ConditionExpr`); `For` (`configure_for_loop`, or the bulk fields `init_expr`, `expression`, `increment_expr`); `ForEach` (`configure_foreach_loop`, or the bulk fields `array_expr`, `element_expr`); `Select`/`Case` (including the bulk field `is_default`); `Break`/`Continue` (the validator enforces the loop context).
-- `NI_Flow_SweepLoop` and `NI_Flow_StreamLoop` have NO configure tool. A Sweep keeps its own `Parameters[]` list (`NI_SweepParameter` entries, not the sequence's Parameters) plus Input and Output containers; a Stream keeps its data source plus `IterationExpr`. Reach them with `set_step_property`, or author them in the editor. Inserting one is fine; do not assume a `configure_*` call can fill it in.
+- `NI_Flow_SweepLoop` and `NI_Flow_StreamLoop` came with TestStand 2019. TestStand 2017 has neither: use `NI_Flow_For` or `NI_Flow_ForEach`.

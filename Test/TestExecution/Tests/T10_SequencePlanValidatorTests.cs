@@ -137,32 +137,25 @@ public class T10_SequencePlanValidatorTests
         Assert.That(r.Warnings.Any(w => w.Code == "W_UNUSED_LOCAL"), Is.True);
     }
 
-    // ── Sweep/Stream loops are real loops: they open a block (End matches) and ──
-    // ── Break/Continue inside them is valid (not E_JUMP_OUTSIDE_LOOP). ──────────
-    [Test]
-    public void SweepLoop_IsLoop_BreakInsideIsValid()
+    // ── Sweep/Stream loops came with TestStand 2019. They still count as loops, so that this is ──
+    // ── the only error: End matches, and Break/Continue inside is no E_JUMP_OUTSIDE_LOOP. ────────
+    [TestCase("NI_Flow_SweepLoop",  "NI_Flow_Break")]
+    [TestCase("NI_Flow_StreamLoop", "NI_Flow_Continue")]
+    public void ALoopNewerThan2017_IsTheOnlyError(string loop, string jump)
     {
-        var r = Validate(new[]
-        {
-            S("Sweep", "NI_Flow_SweepLoop"),
-            S("Brk",   "NI_Flow_Break"),
-            S("End",   "NI_Flow_End"),
-        });
-        Assert.That(r.Valid, Is.True, "SweepLoop should be a valid loop block: " +
-            string.Join("; ", r.Errors.Select(e => e.Code + ":" + e.Message)));
+        var r = Validate(new[] { S("Loop", loop), S("Jump", jump), S("End", "NI_Flow_End") });
+        Assert.That(r.Errors.Select(e => (e.Code, e.StepName)), Is.EqualTo(new[] { ("E_NOT_IN_2017", "Loop") }));
     }
 
-    [Test]
-    public void StreamLoop_IsLoop_ContinueInsideIsValid()
+    [TestCase("Python", false)]
+    [TestCase("Python Adapter", false)]
+    [TestCase("DotNet", true)]
+    [TestCase(null, true)]
+    public void ThePythonAdapter_IsNewerThan2017(string? adapter, bool valid)
     {
-        var r = Validate(new[]
-        {
-            S("Stream", "NI_Flow_StreamLoop"),
-            S("Cont",   "NI_Flow_Continue"),
-            S("End",    "NI_Flow_End"),
-        });
-        Assert.That(r.Valid, Is.True, "StreamLoop should be a valid loop block: " +
-            string.Join("; ", r.Errors.Select(e => e.Code + ":" + e.Message)));
+        var step = S("A", "Action");
+        step.Adapter = adapter;
+        Assert.That(Validate(new[] { step }).Valid, Is.EqualTo(valid));
     }
 
     [Test]

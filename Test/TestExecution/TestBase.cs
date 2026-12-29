@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 using TestStandMCP.Services;
@@ -97,6 +98,13 @@ public abstract class TestBase
         Path.GetFullPath(Path.Combine(
             TestContext.CurrentContext.TestDirectory,
             @"..\..\..\..\"));   // Test\TestExecution → project root
+
+    /// <summary>Leaves out a test of something that the connected TestStand is too old for.</summary>
+    protected async Task RequireTestStand2019Async()
+    {
+        var paths = await Ts.GetEnginePathsAsync();
+        if (paths.MajorVersion < 19) Assert.Ignore($"came with TestStand 2019; this is {paths.VersionString}");
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     [SetUp]

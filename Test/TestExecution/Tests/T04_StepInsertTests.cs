@@ -160,6 +160,7 @@ public class T04_StepInsertTests : TestBase
     [Test]
     public async Task Insert_NI_Flow_SweepLoop_NameAndCommentRoundTrip()
     {
+        await RequireTestStand2019Async();
         await SetupAsync();
         await AssertStepRoundTrip("NI_Flow_SweepLoop", "Sweep_Voltage", "Sweeps the supply voltage across a range.");
         await AssertStepRoundTrip("NI_Flow_End",       "End_Sweep",     "Ends the sweep loop.");
@@ -168,6 +169,7 @@ public class T04_StepInsertTests : TestBase
     [Test]
     public async Task Insert_NI_Flow_StreamLoop_NameAndCommentRoundTrip()
     {
+        await RequireTestStand2019Async();
         await SetupAsync();
         await AssertStepRoundTrip("NI_Flow_StreamLoop", "Stream_Samples", "Streams samples while the source has data.");
         await AssertStepRoundTrip("NI_Flow_End",        "End_Stream",     "Ends the stream loop.");

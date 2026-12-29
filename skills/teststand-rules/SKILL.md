@@ -11,6 +11,16 @@ description: Rules for ANY work on NI TestStand sequence files through the TestS
 - Never load a `.lvlibp` pane by any route: the in-process load kills the server and the isolated worker only times out. Clone it with `copy_step_module` or the `import_sequence_file` default.
 - Never accept a rebuild on the diff alone. Run `diff_sequence_files` for the content AND `audit_type_consistency` for the type registry (the file's type definitions with their attach state); the diff cannot see type conflicts.
 
+## Finding and calling the tools
+
+This applies when the tools come from the MCP server; on the command line, `--call` reaches every tool.
+
+- Only the everyday tools are listed. `find_tools` finds the others, over 200, by a few words, for example `change numeric limits`. Search before you conclude that something cannot be done. A tool that these rules name but that is not listed is reached the same way.
+- Call a tool that only reads through `read_tool`: the user is not asked. Call any other through `run_tool`: the user is asked. `find_tools` says which one to use.
+- A tool that only reads needs the sequence file to be open. Open it with `open_sequence_file` first, use the same path, and close it only when you have finished reading.
+- The first tool call starts TestStand with the environment from the server's settings. If the file needs another environment, make `connect_engine` with `tsenv_path` the very first call.
+- The target is TestStand 2017. It has no Python adapter, Sweep Loop or Stream Loop.
+
 ## Details
 
 - [references/rebuild.md](references/rebuild.md) - rebuilding, migrating and cloning `.seq` files, file format, `.lvlibp` panes, verification.

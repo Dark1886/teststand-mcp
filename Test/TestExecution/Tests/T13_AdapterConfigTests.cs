@@ -66,6 +66,7 @@ public class T13_AdapterConfigTests : TestBase
     [Test]
     public async Task ConfigurePythonModule_WritesObjectOrientedSettingsToTheStep()
     {
+        await RequireTestStand2019Async();
         await PrepareStepAsync("PyStep");
 
         var result = await Ts.ConfigurePythonModuleAsync(TempSeqFile, Seq, Grp, "PyStep",
@@ -716,6 +717,7 @@ public class T13_AdapterConfigTests : TestBase
     [Test]
     public async Task ConfigurePythonModule_DoesNotThrow()
     {
+        await RequireTestStand2019Async();
         await PrepareStepAsync("PyStep");
 
         Assert.DoesNotThrowAsync(async () =>
@@ -747,6 +749,7 @@ public class T13_AdapterConfigTests : TestBase
     public async Task ChangeStepAdapter_OnActionStep_AppliesAdapter(
         string friendlyAdapter, string expectedKeyName, string expectedDisplayName)
     {
+        if (friendlyAdapter == "Python") await RequireTestStand2019Async();
         await PrepareStepAsync("AdapterStep", "Action");
 
         await Ts.ChangeStepAdapterAsync(TempSeqFile, Seq, Grp, "AdapterStep", friendlyAdapter);

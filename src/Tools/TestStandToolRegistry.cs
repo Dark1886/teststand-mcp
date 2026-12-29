@@ -285,7 +285,7 @@ public class TestStandToolRegistry
             "advisory — e.g. unlinked SequenceCall placeholders). Checks: balanced NI_Flow_* " +
             "blocks (openers ↔ End), ElseIf/Else inside If, each Case closed by its OWN End " +
             "inside a Select (a single End for the whole Select nests the cases), Break/Continue " +
-            "inside a loop, no Goto/Label, unique step names, known step types, that every " +
+            "inside a loop, no Goto/Label, nothing that TestStand 2017 lacks, unique step names, known step types, that every " +
             "Locals.X referenced in a condition is declared in 'locals', and — when 'parameters' " +
             "is supplied — that every Parameters.X referenced is declared there too " +
             "(E_UNDECLARED_PARAM). Tip: when a step's concrete type is unclear, default to " +
@@ -294,11 +294,12 @@ public class TestStandToolRegistry
                 .AddRequired("sequence_name", "string", "Name of the sequence the plan builds")
                 .AddArray("steps",
                     "The ordered build-plan steps — identical shape to insert_steps_bulk: " +
-                    "{step_name, step_type} required; optional expression, target_sequence_name, " +
+                    "{step_name, step_type} required; optional adapter, expression, target_sequence_name, " +
                     "target_sequence_file, comment.",
                     item => item
                         .AddRequired("step_name", "string", "Name for the step")
                         .AddRequired("step_type", "string", "Step type, e.g. 'SequenceCall', 'NI_Flow_If'.")
+                        .AddOptional("adapter", "string", "Adapter, as for insert_steps_bulk")
                         .AddOptional("expression", "string", "Condition/expression (e.g. an NI_Flow_If condition)")
                         .AddOptional("target_sequence_name", "string", "For SequenceCall: target sequence name")
                         .AddOptional("target_sequence_file", "string", "For SequenceCall: target file")
@@ -3978,6 +3979,7 @@ public class TestStandToolRegistry
             {
                 Name               = el.GetStringOrDefault("step_name", ""),
                 StepType           = el.GetStringOrDefault("step_type", ""),
+                Adapter            = el.GetStringOrNull("adapter"),
                 Expression         = el.GetStringOrNull("expression"),
                 TargetSequenceName = el.GetStringOrNull("target_sequence_name"),
                 TargetSequenceFile = el.GetStringOrNull("target_sequence_file"),
