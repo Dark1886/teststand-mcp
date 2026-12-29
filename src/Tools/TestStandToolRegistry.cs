@@ -52,7 +52,7 @@ public class TestStandToolRegistry
         }
     }
 
-    private static readonly string[] SequenceFileArguments =
+    internal static readonly string[] SequenceFileArguments =
     {
         "file_path", "sequence_file_path", "file_path_1", "file_path_2", "source_file_path",
         "dest_file_path", "target_file_path", "reference_file_path"
@@ -203,13 +203,13 @@ public class TestStandToolRegistry
             "'NI_Flow_If' (condition), 'NI_Flow_ElseIf', 'NI_Flow_Else', 'NI_Flow_End' — " +
             "ALWAYS use these for if/else logic. NEVER use Goto/Label for branching. " +
             "Loop step types: 'NI_Flow_While', 'NI_Flow_DoWhile', 'NI_Flow_For', 'NI_Flow_ForEach', " +
-            "'NI_Flow_SweepLoop', 'NI_Flow_StreamLoop', 'NI_Flow_End'. " +
+            "'NI_Flow_End'. " +
             "Other step types: 'Statement', 'NumericLimitTest', 'StringValueTest', 'PassFailTest', " +
             "'MessagePopup', 'CallExecutable', 'SequenceCall', 'Action'. " +
             "FORBIDDEN unless exceptional: 'Goto', 'Label' — legacy only, not for if/else or loops. " +
             "When a step's concrete type is unclear, default to 'SequenceCall' (may stay unlinked) " +
             "rather than 'Statement'. " +
-            "Adapters: 'LabVIEW', 'CVI', 'C++/DLL', 'DotNet', 'Python', 'ActiveX', 'Sequence', 'None' " +
+            "Adapters: 'LabVIEW', 'CVI', 'C++/DLL', 'DotNet', 'ActiveX', 'Sequence', 'None' " +
             "(default). Use adapter='Sequence' to make a NON-SequenceCall step (e.g. an 'Action') call " +
             "a subsequence — then configure it with configure_sequence_call_module. The step KEEPS its " +
             "type (an Action stays an Action) but calls the subsequence via the Sequence Adapter.",
@@ -220,7 +220,7 @@ public class TestStandToolRegistry
                 .AddRequired("step_type", "string", "Step type. Use 'NI_Flow_If'/'NI_Flow_Else'/'NI_Flow_End' for branching, never 'Goto'/'Label'.")
                 .AddRequired("step_name", "string", "Name for the new step")
                 .AddOptional("index", "integer", "Insert position (default: append at end)", -1)
-                .AddOptional("adapter", "string", "Adapter name: 'LabVIEW', 'CVI', 'C++/DLL', 'DotNet', 'Python', 'ActiveX', 'Sequence', 'None' (default). 'Sequence' on an Action step = an Action that calls a subsequence."),
+                .AddOptional("adapter", "string", "Adapter name: 'LabVIEW', 'CVI', 'C++/DLL', 'DotNet', 'ActiveX', 'Sequence', 'None' (default). 'Sequence' on an Action step = an Action that calls a subsequence."),
             InsertStepAsync);
 
         Register("insert_steps_bulk",
@@ -253,7 +253,7 @@ public class TestStandToolRegistry
                         .AddRequired("step_type", "string",
                             "Step type, e.g. 'SequenceCall', 'NI_Flow_If', 'NI_Flow_End', 'NI_Wait', 'Statement'.")
                         .AddOptional("adapter", "string",
-                            "Adapter: 'LabVIEW', 'CVI', 'C++/DLL', 'DotNet', 'Python', 'ActiveX', 'Sequence', 'None' (default). " +
+                            "Adapter: 'LabVIEW', 'CVI', 'C++/DLL', 'DotNet', 'ActiveX', 'Sequence', 'None' (default). " +
                             "'Sequence' on a non-SequenceCall step (e.g. 'Action') makes it call a subsequence via the Sequence Adapter.")
                         .AddOptional("comment", "string", "Step comment/description (kept short)")
                         .AddOptional("expression", "string",
@@ -1698,7 +1698,7 @@ public class TestStandToolRegistry
             SetStepBatchSyncOptionAsync);
 
         Register("change_step_adapter",
-            "Change the adapter (LabVIEW, CVI, C++/DLL, .NET, Python, ActiveX/COM, Sequence, None, etc.) " +
+            "Change the adapter (LabVIEW, CVI, C++/DLL, .NET, ActiveX/COM, Sequence, None, etc.) " +
             "of a step. Changing the ADAPTER keeps the step's TYPE: set it to 'Sequence' on an 'Action' " +
             "step to make that Action call a subsequence (then configure_sequence_call_module sets the " +
             "target — it works on any Sequence-Adapter step, not only 'SequenceCall' steps).",
@@ -1708,7 +1708,7 @@ public class TestStandToolRegistry
                 .AddRequired("step_group", "string", "Step group: 'Setup', 'Main', or 'Cleanup'")
                 .AddRequired("step_name", "string", "Name of the step")
                 .AddRequired("new_adapter", "string",
-                    "Adapter: 'LabVIEW', 'CVI', 'C++/DLL', 'DotNet', 'Python', 'ActiveX', 'Sequence', 'None' " +
+                    "Adapter: 'LabVIEW', 'CVI', 'C++/DLL', 'DotNet', 'ActiveX', 'Sequence', 'None' " +
                     "(friendly name or exact key name, e.g. 'Automation Adapter' for ActiveX, " +
                     "'DLL Flexible Prototype Adapter' for C++/DLL, 'Sequence Adapter' for Sequence)"),
             ChangeStepAdapterAsync);

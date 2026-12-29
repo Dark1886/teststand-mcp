@@ -144,6 +144,16 @@ public class McpTool
     [JsonPropertyName("description")] public string Description { get; set; } = "";
     /// <summary>JSON Schema describing the tool's arguments.</summary>
     [JsonPropertyName("inputSchema")] public JsonElement InputSchema { get; set; }
+    /// <summary>Hints a client uses to decide whether to ask the user; null when there are none.</summary>
+    [JsonPropertyName("annotations"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public McpToolAnnotations? Annotations { get; set; }
+}
+
+/// <summary>Behaviour hints of a tool.</summary>
+public class McpToolAnnotations
+{
+    /// <summary>True when the tool changes nothing, so that a client may run it unasked.</summary>
+    [JsonPropertyName("readOnlyHint")] public bool ReadOnlyHint { get; set; }
 }
 
 /// <summary>Result of <c>tools/list</c>.</summary>

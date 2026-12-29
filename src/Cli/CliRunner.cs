@@ -121,18 +121,11 @@ internal sealed class CliRunner
             throw new CliUsageException("start_execution would be ended with this process. Use run_sequence: it waits and returns the results.");
 
         var arguments = ParseArguments(call);
-        var schema = JsonNode.Parse(tool.InputSchema.GetRawText())!;
-        var known = schema["properties"]!.AsObject();
-        var missing = (schema["required"]?.AsArray() ?? new JsonArray()).Select(n => n!.GetValue<string>()).Where(n => !arguments.ContainsKey(n)).ToList();
-        var unknown = arguments.Select(a => a.Key).Where(n => !known.ContainsKey(n)).ToList();
-        if (missing.Count + unknown.Count > 0)
-            throw new CliUsageException($"{tool.Name}: "
-                + (missing.Count > 0 ? $"missing {string.Join(", ", missing)}. " : "")
-                + (unknown.Count > 0 ? $"unknown {string.Join(", ", unknown)}. " : "")
-                + $"Accepted: {string.Join(", ", known.Select(p => p.Key))}");
+        if (ToolArguments.Problem(tool, arguments.Select(a => a.Key).ToList()) is { } problem)
+            throw new CliUsageException(problem);
 
         // A background job would end with this process, and no client gives up on a long call here.
-        if (known.ContainsKey("async")) arguments["async"] = false;
+        if (tool.InputSchema.GetProperty("properties").TryGetProperty("async", out _)) arguments["async"] = false;
         return arguments;
     }
 

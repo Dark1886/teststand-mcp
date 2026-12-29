@@ -39,6 +39,11 @@
     <Compile Include="..\..\src\Tools\StepCopyPolicy.cs" Link="Shared\StepCopyPolicy.cs" />
     <Compile Include="..\..\src\Tools\TypeConsistencyAuditor.cs" Link="Shared\TypeConsistencyAuditor.cs" />
     <Compile Include="..\..\src\Tools\TestStandToolRegistry.cs" Link="Shared\TestStandToolRegistry.cs" />
+    <Compile Include="..\..\src\Tools\ToolArguments.cs" Link="Shared\ToolArguments.cs" />
+    <Compile Include="..\..\src\Tools\ToolSearch.cs" Link="Shared\ToolSearch.cs" />
+    <Compile Include="..\..\src\Tools\ToolGateway.cs" Link="Shared\ToolGateway.cs" />
+    <EmbeddedResource Include="..\..\plugin\hooks\tool-classes.json" LogicalName="tool-classes.json" />
+    <None Include="..\CopilotHost\requests.json" Link="requests.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\..\src\VersionInfo.cs" Link="Shared\VersionInfo.cs" />
     <Compile Include="..\..\src\InformationalCommands.cs" Link="Shared\InformationalCommands.cs" />
     <Compile Include="..\..\src\Cli\*.cs" LinkBase="Shared\Cli" />

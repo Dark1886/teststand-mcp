@@ -62,6 +62,11 @@
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Which tools only read and which arguments are files: the gateway's source, shared with the hooks. -->
+  <ItemGroup>
+    <EmbeddedResource Include="plugin\hooks\tool-classes.json" LogicalName="tool-classes.json" />
+  </ItemGroup>
+
   <!-- NI's official requirement for hosting the TestStand engine under .NET Core/8: the engine
        loads the .NET Core runtime in-process and the host app's runtimeconfig.json MUST declare
        BOTH of these shared frameworks (mirrors <TestStand>\AdapterSupport\DotNetSupport\
