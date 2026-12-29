@@ -38,6 +38,7 @@ concurrency:
 
 jobs:
   collect:
+    if: github.repository == 'Zuehlke/teststand-mcp' # not in this fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
