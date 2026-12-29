@@ -278,6 +278,8 @@ public class ToolGatewayTests
             ("export sequence to json", new[] { "export_sequence_file" }), ("set if condition", new[] { "set_flow_condition" }),
             ("stop everything that is running", new[] { "terminate_all", "abort_all" }), ("rename a sequence", new[] { "rename_sequence" }),
             ("value of a variable while paused", new[] { "get_runtime_variable" }),
+            ("\"breakpoint\"", new[] { "set_step_breakpoint" }), ("\"change numeric limits\"", new[] { "set_numeric_limits" }),
+            ("tool for \"numeric limits\"", new[] { "set_numeric_limits" }),
         };
         var saved = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "requests.json")))!.AsArray()
             .Select(r => ((string)r!["prompt"]!, r["expectAny"]!.AsArray().Select(e => (string)e!).ToArray()))

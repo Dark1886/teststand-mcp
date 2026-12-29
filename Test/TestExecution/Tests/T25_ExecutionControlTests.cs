@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using TestStandMCP.Services;
 
 namespace TestStandMCP.IntegrationTests.Tests;
 
@@ -37,6 +38,18 @@ public class T25_ExecutionControlTests : TestBase
         await Ts.InsertStepAsync(path, "MainSequence", "Main", "Statement", "SetProbe");
         await Ts.SetStepExpressionAsync(path, "MainSequence", "Main", "SetProbe",
             $"StationGlobals.{probe} = 1");
+        await Ts.SaveSequenceFileAsync(path);
+    }
+
+    /// <summary>Waits 60 s, and its Cleanup step sets the probe to 1.</summary>
+    private async Task BuildLongRunWithCleanupAsync(string path, string probe)
+    {
+        await Ts.SetStationGlobalAsync(probe, 0);
+        await Ts.CreateSequenceFileAsync(path);
+        await Ts.InsertStepAsync(path, "MainSequence", "Main", "NI_Wait", "W");
+        await Ts.SetWaitTimeAsync(path, "MainSequence", "Main", "W", "60");
+        await Ts.InsertStepAsync(path, "MainSequence", "Cleanup", "Statement", "SwitchOff");
+        await Ts.SetStepExpressionAsync(path, "MainSequence", "Cleanup", "SwitchOff", $"StationGlobals.{probe} = 1");
         await Ts.SaveSequenceFileAsync(path);
     }
 
@@ -196,13 +209,7 @@ public class T25_ExecutionControlTests : TestBase
     public async Task RunSequence_Cancelled_TerminatesTheExecution_AndRunsItsCleanup()
     {
         var probe = "MCP_T25_C_" + Guid.NewGuid().ToString("N").Substring(0, 8);
-        await Ts.SetStationGlobalAsync(probe, 0);
-        await Ts.CreateSequenceFileAsync(TempSeqFile);
-        await Ts.InsertStepAsync(TempSeqFile, "MainSequence", "Main", "NI_Wait", "W");
-        await Ts.SetWaitTimeAsync(TempSeqFile, "MainSequence", "Main", "W", "60");
-        await Ts.InsertStepAsync(TempSeqFile, "MainSequence", "Cleanup", "Statement", "SwitchOff");
-        await Ts.SetStepExpressionAsync(TempSeqFile, "MainSequence", "Cleanup", "SwitchOff", $"StationGlobals.{probe} = 1");
-        await Ts.SaveSequenceFileAsync(TempSeqFile);
+        await BuildLongRunWithCleanupAsync(TempSeqFile, probe);
 
         try
         {
@@ -211,6 +218,36 @@ public class T25_ExecutionControlTests : TestBase
 
             Assert.That(result.Status, Is.EqualTo("Stopped"));
             Assert.That(result.ElapsedSeconds, Is.LessThan(40), "the wait of 60 s must not run to its end");
+            Assert.That(await ReadProbeAsync(probe), Is.EqualTo(1), "Cleanup steps switch the hardware off");
+        }
+        finally { await Ts.DeleteStationGlobalAsync(probe); }
+    }
+
+    [Test]
+    public async Task RunSequence_CancelledBeforeTheFileIsLoaded_StartsNothing()
+    {
+        await BuildPopupHolderAsync(TempSeqFile);
+        var before = (await Ts.GetActiveExecutionsAsync()).Count;
+
+        Assert.CatchAsync<OperationCanceledException>(() =>
+            Ts.RunSequenceAsync(TempSeqFile, "MainSequence", null, 5, new CancellationToken(canceled: true)));
+
+        Assert.That(await Ts.GetActiveExecutionsAsync(), Has.Count.EqualTo(before));
+    }
+
+    [Test]
+    public async Task EndOfTheServer_RunsTheCleanupOfARunningExecution()
+    {
+        var probe = "MCP_T25_E_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        await BuildLongRunWithCleanupAsync(TempSeqFile, probe);
+
+        try
+        {
+            await Ts.StartExecutionAsync(TempSeqFile, "MainSequence");
+            await Task.Delay(1000);
+
+            ((TestStandService)Ts).EndRunningExecutions();
+
             Assert.That(await ReadProbeAsync(probe), Is.EqualTo(1), "Cleanup steps switch the hardware off");
         }
         finally { await Ts.DeleteStationGlobalAsync(probe); }

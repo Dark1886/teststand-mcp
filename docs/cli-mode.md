@@ -96,7 +96,8 @@ powershell -ExecutionPolicy Bypass -File docs\examples\cli-example.ps1 -Exe <Tes
 ```
 
 Check `result` in the answer of `run_sequence`, not only the exit code: a failed test, or a run stopped by a run-time
-error (`Paused`), is still an answer, so the exit code is 0. A run that is still open is aborted when the command ends.
+error (`Paused`), is still an answer, so the exit code is 0. A run that is still open is terminated when the
+command ends: its Cleanup steps get 30 seconds, then it is aborted.
 
 ## For an agent without MCP
 

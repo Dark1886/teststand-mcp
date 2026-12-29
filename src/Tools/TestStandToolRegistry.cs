@@ -38,8 +38,8 @@ public class TestStandToolRegistry
     public IReadOnlyList<McpTool> GetTools() => _toolList;
 
     /// <summary>
-    /// Dispatches a <c>tools/call</c> request to the registered handler. Only <c>run_sequence</c> and
-    /// <c>wait_for_execution</c> react to a cancellation; every other tool runs to its end.
+    /// Dispatches a <c>tools/call</c> request to the registered handler. Only <c>run_sequence</c>,
+    /// <c>start_execution</c> and <c>wait_for_execution</c> react to a cancellation; every other tool runs to its end.
     /// </summary>
     public async Task<CallToolResult> CallToolAsync(string name, JsonElement? arguments, CancellationToken ct = default)
     {
@@ -777,7 +777,8 @@ public class TestStandToolRegistry
             "start_execution + wait_for_execution. Also accepts a process-model entry point ('Single " +
             "Pass' runs the client through the model and returns step results; 'Test UUTs' pauses " +
             "headless and will hit the wait timeout). Cancelling the call terminates the execution; its Cleanup " +
-            "steps still run. At the timeout the execution goes on: end it with terminate_execution.",
+            "steps still run. At the timeout the execution goes on: end it with terminate_execution. For a test of " +
+            "more than a few minutes use start_execution and wait_for_execution: the client may cancel a long call.",
             s => s
                 .AddRequired("sequence_file_path", "string", "Path to the sequence file")
                 .AddRequired("sequence_name", "string", "Name of the sequence (or process-model entry point) to run")
@@ -4291,12 +4292,12 @@ public class TestStandToolRegistry
         return Ok($"Expression set on step '{stepName}' [{exprType}]");
     }
 
-    private async Task<CallToolResult> StartExecutionAsync(JsonElement? args)
+    private async Task<CallToolResult> StartExecutionAsync(JsonElement? args, CancellationToken ct)
     {
         var path       = args!.Value.GetRequiredString("sequence_file_path");
         var entryPoint = args!.Value.GetRequiredString("entry_point");
         var parameters = args!.Value.GetDictionaryOrNull("parameters");
-        var info = await _ts.StartExecutionAsync(path, entryPoint, parameters);
+        var info = await _ts.StartExecutionAsync(path, entryPoint, parameters, ct);
         return OkJson(info);
     }
 

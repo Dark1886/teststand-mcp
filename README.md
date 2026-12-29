@@ -70,7 +70,7 @@ hides the Python tool, and `validate_sequence_plan` reports a plan that uses one
                {
                    Command = server,
                    Args = ["--Server:Console=false"],
-                   Timeout = 600_000, // milliseconds; an import or an analysis can take minutes
+                   Timeout = 600_000, // milliseconds; an import or an analysis can take minutes. See "Long tests" below
                },
            },
        },
@@ -124,9 +124,18 @@ Opening a file asks for permission; once it is closed, reading it needs permissi
 for nothing. It then uses the [environment](#teststand-environments-tsenv) from the settings.
 
 **Stopping.** When your app cancels a call that still waits, it is dropped. Cancelling a running `run_sequence`
-terminates the execution: its Cleanup steps still run, and the next call waits up to 30 seconds for them. Every
-other running tool goes on to its end, and an execution from `start_execution` goes on until `terminate_execution`.
-When your app closes the server's input, all of this happens to every call that is left, and then the server ends.
+terminates the execution: its Cleanup steps still run, and the next call waits up to 30 seconds for them. While
+`run_sequence` or `start_execution` still loads the file, a cancel means that nothing starts. Every other running
+tool goes on to its end, and an execution from `start_execution` goes on until `terminate_execution`.
+
+**Long tests.** An app can also cancel a call because it took longer than its `Timeout`, and for `run_sequence` that
+ends the test. Run a test that can take longer with `start_execution`, and get its result with `wait_for_execution`:
+cancelling that one leaves the test running.
+
+**Closing your app.** End the running tests first, and give their Cleanup steps time to finish. When its input is
+closed, the server terminates every test that still runs, gives the Cleanup steps 30 seconds, aborts what is left, and
+ends. But an MCP client library may kill the server after 2 or 3 seconds, and then the rest of the Cleanup steps
+never runs.
 
 ### Settings
 

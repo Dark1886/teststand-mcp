@@ -221,9 +221,10 @@ public interface ITestStandService : IDisposable
         string? labviewServer = null, bool forceUnsafeInProcess = false);
 
     // Executions
-    /// <summary>Starts execution of an entry point in the given sequence file and returns execution info.</summary>
+    /// <summary>Starts execution of an entry point in the given sequence file and returns execution info.
+    /// Cancelling while the file still loads starts nothing.</summary>
     Task<ExecutionInfo> StartExecutionAsync(string sequenceFilePath, string entryPoint,
-        Dictionary<string, object>? parameters = null);
+        Dictionary<string, object>? parameters = null, CancellationToken ct = default);
     /// <summary>Waits for the specified execution to complete within the given timeout and returns the result.</summary>
     Task<ExecutionResult> WaitForExecutionAsync(string executionId, int timeoutSeconds = 300, CancellationToken ct = default);
     /// <summary>Returns the current status of the specified execution.</summary>
@@ -1116,6 +1117,7 @@ public sealed class TestStandService : ITestStandService
     // In-memory tracking (Engine API has no SequenceFiles/Executions collection)
     private readonly Dictionary<string, NiSequenceFile> _loadedSequenceFiles = new();
     private readonly Dictionary<string, NiExecution> _activeExecutions = new();
+    private readonly List<NiExecution> _terminated = new(); // no longer listed, but Cleanup steps may still run
 
     // ── Dedicated engine thread ────────────────────────────────────────────────
     // The engine is created and owned by a single persistent thread that runs a continuous Windows
@@ -1598,20 +1600,31 @@ public sealed class TestStandService : ITestStandService
     /// <summary>
     /// Ends this service's executions before the engine goes. ShutDown asks "Execution is Suspended" in a
     /// modal dialog for a paused one, and nobody answers it headless. Runs on the engine thread, so it has
-    /// to pump: an aborted execution only ends while messages are dispatched.
+    /// to pump: an execution only ends while messages are dispatched.
     /// </summary>
-    private void AbortRunningExecutions()
+    internal void EndRunningExecutions()
     {
-        var running = _activeExecutions.Values.Where(IsRunning).ToList();
-        foreach (var exec in running)
+        // Terminate runs the Cleanup steps, which switch the hardware off. Abort skips them.
+        End(exec =>
         {
-            try { exec.Abort(); } catch (Exception ex) { _logger.LogDebug(ex, "Failed to abort an execution before the shutdown."); }
-        }
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (running.Any(IsRunning) && DateTime.UtcNow < deadline)
+            exec.GetStates(out NiExecRunStates _, out NiExecTermStates ending);
+            if (ending == NiExecTermStates.ExecTermState_Normal) exec.Terminate(); // else its Cleanup steps may run already
+        }, CleanupSeconds);
+        End(exec => exec.Abort(), AbortSeconds);
+
+        void End(Action<NiExecution> how, int seconds)
         {
-            PumpMessages();
-            MsgWaitForMultipleObjectsEx(0, null, 50, QS_ALLINPUT, 0);
+            var running = _activeExecutions.Values.Concat(_terminated).Where(IsRunning).ToList();
+            foreach (var exec in running)
+            {
+                try { how(exec); } catch (Exception ex) { _logger.LogDebug(ex, "Failed to end an execution before the shutdown."); }
+            }
+            var deadline = DateTime.UtcNow.AddSeconds(seconds);
+            while (running.Any(IsRunning) && DateTime.UtcNow < deadline)
+            {
+                PumpMessages();
+                MsgWaitForMultipleObjectsEx(0, null, 50, QS_ALLINPUT, 0);
+            }
         }
 
         static bool IsRunning(NiExecution exec)
@@ -1628,7 +1641,7 @@ public sealed class TestStandService : ITestStandService
     /// <summary>Tears the engine down ON the engine thread (the thread that created it).</summary>
     private void ShutDownEngineCore()
     {
-        AbortRunningExecutions();
+        EndRunningExecutions();
 
         // Release all loaded sequence file COM objects before shutting down the engine.
         // Abandoning RCWs causes GC finalizer crashes when the engine is already gone.
@@ -1638,6 +1651,7 @@ public sealed class TestStandService : ITestStandService
         }
         _loadedSequenceFiles.Clear();
         _activeExecutions.Clear();
+        _terminated.Clear();
         _undoGroups.Clear();
 
         if (_engine != null)
@@ -1679,7 +1693,7 @@ public sealed class TestStandService : ITestStandService
         // thread (where it was created) and exits. Bounded join so a stuck NILM teardown can't hang
         // us indefinitely — the process hard-terminates on exit anyway.
         _enginePumpRunning = false;
-        await Task.Run(() => thread.Join(TimeSpan.FromSeconds(30)));
+        await Task.Run(() => thread.Join(TimeSpan.FromSeconds(CleanupSeconds + AbortSeconds + 30)));
         _engineThread = null;
     }
 
@@ -2411,7 +2425,7 @@ public sealed class TestStandService : ITestStandService
 
     /// <inheritdoc/>
     public async Task<ExecutionInfo> StartExecutionAsync(string sequenceFilePath,
-        string entryPoint, Dictionary<string, object>? parameters = null)
+        string entryPoint, Dictionary<string, object>? parameters = null, CancellationToken ct = default)
     {
         EnsureConnected();
         return await Task.Run(() =>
@@ -2437,6 +2451,7 @@ public sealed class TestStandService : ITestStandService
                 // NewExecution via typed IEngine interface to avoid COM argument-conversion issues.
                 // execTypeMask=0 = ExecTypeMask_Normal.
                 var typedEngine = (NiEngine)_engine!;
+                ct.ThrowIfCancellationRequested(); // loading the files can take minutes
                 dynamic exec = typedEngine.NewExecution(
                     sf,                            // client sequence file
                     effectiveEntry,                // client sequence name, or model entry-point sequence
@@ -2479,7 +2494,7 @@ public sealed class TestStandService : ITestStandService
                 // original bug). See memory teststand-execution-needs-waitforendex-pump.
                 return MapExecutionInfo(exec);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogError(ex, "Failed to start execution");
                 throw;
@@ -2620,6 +2635,8 @@ public sealed class TestStandService : ITestStandService
                 ?? throw new KeyNotFoundException($"Execution {executionId} not found.");
             exec.Terminate();
             _activeExecutions.Remove(executionId);
+            _terminated.RemoveAll(e => GetExecutionRunState(e) == 3);
+            _terminated.Add((NiExecution)exec);
         });
     }
 
@@ -2628,7 +2645,7 @@ public sealed class TestStandService : ITestStandService
         string sequenceName, Dictionary<string, object>? parameters = null,
         int timeoutSeconds = 300, CancellationToken ct = default)
     {
-        var execInfo = await StartExecutionAsync(sequenceFilePath, sequenceName, parameters);
+        var execInfo = await StartExecutionAsync(sequenceFilePath, sequenceName, parameters, ct);
         var result = await WaitForExecutionAsync(execInfo.ExecutionId, timeoutSeconds, ct);
         if (!ct.IsCancellationRequested) return result;
 
@@ -2644,7 +2661,7 @@ public sealed class TestStandService : ITestStandService
         return result;
     }
 
-    private const int CleanupSeconds = 30;
+    private const int CleanupSeconds = 30, AbortSeconds = 10;
 
     // ── Variables & Properties ────────────────────────────────────────────────
 

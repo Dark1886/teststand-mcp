@@ -11,7 +11,7 @@ internal sealed class ToolSearch
 {
     // A tool's name says more than its first sentence, and that more than the rest of the description.
     private const int NameWeight = 5, SummaryWeight = 2;
-    private const double SynonymWeight = 0.5, K1 = 1.2, B = 0.75;
+    private const double SynonymWeight = 0.5, QuotedWeight = 0.25, K1 = 1.2, B = 0.75;
 
     /// <summary>What people say, and the word the tools use for it.</summary>
     private static readonly Dictionary<string, string> Synonyms = new()
@@ -27,8 +27,8 @@ internal sealed class ToolSearch
         ["html"] = "report", ["check"] = "audit validate", ["who"] = "user", ["value"] = "variable",
     };
 
-    // Quoted names and paths are the user's own words: they match a tool only by chance.
-    private static readonly Regex Literals = new("\"[^\"]*\"|[A-Za-z]:[\\\\/]\\S*");
+    // A path matches a tool only by chance. So do quoted words, when they are the user's own names.
+    private static readonly Regex Paths = new("\"[A-Za-z]:[\\\\/][^\"]*\"|[A-Za-z]:[\\\\/]\\S*"), Quoted = new("\"[^\"]*\"");
 
     private readonly List<(McpTool Tool, Dictionary<string, int> Words, int Length)> _documents;
     private readonly Dictionary<string, int> _toolsWith;
@@ -54,10 +54,13 @@ internal sealed class ToolSearch
     public IEnumerable<McpTool> Find(string query, int count)
     {
         var weights = new Dictionary<string, double>();
-        foreach (var word in Words(Literals.Replace(query, " ")).DefaultIfEmpty(query)) weights[word] = 1;
+        query = Paths.Replace(query, " ");
+        var unquoted = Quoted.Replace(query, " ");
+        foreach (var word in Words(Words(unquoted).Any() ? unquoted : query)) weights[word] = 1;
         foreach (var (said, meant) in Synonyms)
             if (weights.GetValueOrDefault(Stem(said)) == 1)
                 foreach (var word in Words(meant)) weights.TryAdd(word, SynonymWeight);
+        foreach (var word in Words(query)) weights.TryAdd(word, QuotedWeight);
 
         return _documents
             .Select(d => (d.Tool, Score: weights.Sum(w => w.Value * Score(w.Key, d.Words, d.Length))))

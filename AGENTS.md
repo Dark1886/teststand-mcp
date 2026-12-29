@@ -98,7 +98,7 @@ The guide is `docs/cli-mode.md`, the agent rule is in `headless-and-tools.md` (C
 - `ReadArguments` forces `async:false` on every tool that has the parameter: a job would die with the process.
 - `export` closes each file before the next. Measured on 32-bit TestStand 2026: three files exported after others in one run are byte-identical to the same files exported alone.
 - A `/` in a sequence file path (2026-12-22): the engine opens the file but names it `/dir/a.seq` without the drive, and a Single Pass then hangs in `Model Plugins - End`. `TestStandToolRegistry.WithBackslashes` fixes the path arguments for MCP and CLI alike.
-- `AbortRunningExecutions` runs before `Engine.ShutDown`, which otherwise opens the modal "Execution is Suspended" dialog for a paused execution. Checked by hand on both bitnesses with a run-time error; no test, because the suite has one engine.
+- `EndRunningExecutions` runs before `Engine.ShutDown`, which otherwise opens the modal "Execution is Suspended" dialog for a paused execution. It terminates first, because `Abort` skips the Cleanup steps, and aborts what still runs after 30 s. The abort was checked by hand on both bitnesses with a run-time error; the terminate has not run on TestStand yet.
 - `--state` keys on the model path and holds server version + commit + SHA-256 of the `.seq`, in its own file, so the model stays identical to the MCP one.
 
 ## Non-finite numbers in tool results (2026-12-18, issue #58)
@@ -115,8 +115,9 @@ The rule is in `tool-contracts.md` (Reading the property tree); tests `T40`.
 What a user sees is in the README (The tool gateway); tests `ToolGatewayTests`, `McpServerLoopTests`.
 - `src/Tools/ToolGateway.cs` stands between `McpServer` and `TestStandToolRegistry`; the command line goes around it. `tool-classes.json` says which tools only read and which arguments are sequence files. A new tool must be added there, or a test fails.
 - A read-only call may name a file only while `ITestStandService.IsSequenceFileOpen` is true for it, or below a `ReadFolders` folder. The state is asked for each call, never remembered: `GetSequenceFileEx` without `GetSeqFile_UpdateFromDisk` does not load a file that is in memory, and a closed one would be loaded again with its `SequenceFileLoad` callback. `start_execution` and `run_sequence` load a file without holding it in `_loadedSequenceFiles`, so it counts as not open.
-- `McpServer` runs the calls that use the engine one at a time. Only `find_tools` and `describe_tool` are answered beside a running call. Every engine call has a `CancellationToken`; `run_sequence` and `wait_for_execution` are the only tools that react to it. EOF on stdin cancels all of them.
-- Not run on TestStand yet: `T02` `IsSequenceFileOpen_FollowsOpenAndClose` and `T25` `RunSequence_Cancelled_TerminatesTheExecution_AndRunsItsCleanup`. Open: whether `Terminate` ends an execution that is paused on a run-time error (`Abort` does).
+- `McpServer` runs the calls that use the engine one at a time. Only `find_tools` and `describe_tool` are answered beside a running call. Every engine call has a `CancellationToken`; `run_sequence`, `start_execution` (only until the execution starts) and `wait_for_execution` are the only tools that react to it. EOF on stdin cancels all of them.
+- A client may kill the server soon after it closes stdin: the Rust library `rmcp` 3.13.0, which the Copilot runtime 1.0.129 contains, after 3 s (`MAX_WAIT_ON_DROP_SECS`). The Cleanup steps at the end of the server are therefore a best effort.
+- Not run on TestStand yet: `T02` `IsSequenceFileOpen_FollowsOpenAndClose`, and in `T25` `RunSequence_Cancelled_TerminatesTheExecution_AndRunsItsCleanup`, `RunSequence_CancelledBeforeTheFileIsLoaded_StartsNothing` and `EndOfTheServer_RunsTheCleanupOfARunningExecution`. Open: whether `Terminate` ends an execution that is paused on a run-time error (`Abort` does).
 - `-p:TestStandInterop=<folder>` compiles against an installed TestStand's API instead of the 23.0 package. The target is 2017, which has never been compiled against.
 
 ## TestStand interop version (2026-11-26)

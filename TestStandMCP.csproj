@@ -93,4 +93,9 @@
     <PackageReference Include="System.Text.Json" Version="8.0.6" />
   </ItemGroup>
 
+  <Target Name="CheckTestStandInterop" BeforeTargets="BeforeBuild"
+          Condition="'$(TestStandInterop)' != '' And !Exists('$(TestStandInterop)\NationalInstruments.TestStand.Interop.API.dll')">
+    <Error Text="TestStandInterop: there is no NationalInstruments.TestStand.Interop.API.dll in '$(TestStandInterop)'." />
+  </Target>
+
 </Project>
